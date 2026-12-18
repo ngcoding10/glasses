@@ -8,6 +8,9 @@ Hold up a food to see its name and nutrition label. Put it in the cart and it co
 3. Open the address in Safari on your iPhone, tap Start camera, allow the camera. The first load is about 65 MB, so do it on Wi-Fi. After that it works offline, except barcode lookups for new products.
 4. Share, Add to Home Screen.
 
+## Teaching at the store
+Open https://ngcoding10.github.io/glasses/teach.html and add it to your Home Screen as its own icon. It only teaches. The top of the camera shows what it would call the item right now, so skip anything it already gets right. Type a name, tap Record, turn the item for about five seconds. Save a backup before you leave. The zip has every photo, which can be used to retrain the model.
+
 ## At the store
 1. List: type or dictate what you need, separated by commas.
 2. Teach: record the aisle, then your cart. This is what lets it cross things off by itself.

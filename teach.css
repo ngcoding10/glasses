@@ -1,0 +1,30 @@
+:root { --leaf:#17693a; --sticker:#ffd23f; --soft:#5a665e; font:17px/1.4 -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+* { box-sizing:border-box; margin:0; }
+html,body { height:100%; background:#000; overscroll-behavior:none; }
+body { display:flex; flex-direction:column; color:#132019; }
+button,input { font:inherit; color:inherit; }
+#cam-wrap { position:relative; flex:1 1 auto; min-height:0; overflow:hidden; background:#111; }
+#cam { width:100%; height:100%; object-fit:cover; display:block; }
+/* The square the model looks at: the middle of the camera picture, as wide as the shorter side. */
+#frame { position:absolute; left:50%; top:50%; width:min(92%, 92vh); aspect-ratio:1; max-height:92%; transform:translate(-50%,-50%); border:3px solid rgb(255 255 255/.8); border-radius:18px; box-shadow:0 0 0 100vmax rgb(0 0 0/.35); }
+.recording #frame { border-color:#ff4b4b; border-width:5px; }
+#guess, #count { position:absolute; left:12px; right:12px; color:#fff; text-shadow:0 1px 3px #000, 0 0 12px #000; }
+#guess { top:calc(10px + env(safe-area-inset-top)); font-size:22px; font-weight:700; line-height:1.25; }
+#guess small { display:block; font-size:15px; font-weight:500; opacity:.9; }
+#count { bottom:10px; font-size:15px; text-align:right; }
+#controls { flex:0 0 auto; background:#f3f6f2; padding:14px 14px calc(14px + env(safe-area-inset-bottom)); max-height:52vh; overflow-y:auto; }
+#form { display:flex; gap:10px; }
+#name { flex:1; min-width:0; min-height:54px; border:1.5px solid #9aa89d; border-radius:14px; background:#fff; padding:0 14px; font-size:19px; }
+button { border:0; border-radius:14px; background:var(--leaf); color:#fff; font-weight:700; min-height:54px; padding:0 20px; cursor:pointer; }
+#rec { min-width:116px; }
+.recording #rec { background:#c62828; }
+button:disabled { opacity:.4; }
+.quiet { background:#e1e8e1; color:#132019; font-weight:600; min-height:46px; padding:0 14px; }
+progress { width:100%; height:8px; margin-top:10px; accent-color:var(--leaf); }
+#msg { margin-top:8px; font-size:16px; min-height:2.8em; text-wrap:pretty; }
+.row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+details { margin-top:14px; } summary { font-weight:700; min-height:40px; display:flex; align-items:center; cursor:pointer; }
+#list { list-style:none; padding:0; } #list li { display:flex; align-items:center; gap:8px; min-height:48px; border-bottom:1px solid #d3dbd3; }
+#list li span { flex:1; } #list small { color:var(--soft); } #list button { min-height:40px; background:none; color:var(--soft); font-weight:500; padding:0 8px; }
+.note { color:var(--soft); font-size:14px; margin-top:10px; }
+:focus-visible { outline:3px solid var(--sticker); outline-offset:2px; }

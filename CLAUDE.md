@@ -29,6 +29,7 @@ An item counts as placed only if it left the hand and the taught cart was in vie
 ## Data
 - `data/items.json`: items recognised out of the box, with USDA SR28 numbers per 100 g in the order of `KEYS` in `foods.js`.
 - `data/usda-all.json`: all 8,789 SR28 foods for search.
+- Taught looks are in IndexedDB (`js/db.js`), up to 80 per item. `teach.html` also saves a 256 px JPEG of every look there. Its Save backup zip (photos/<id>/*.jpg plus taught.json) is the dataset for fine-tuning `model/` on real store photos.
 - `data/taught.json`: a backup exported from the Foods tab. Put it here and every device picks it up, including the glasses, which have their own separate storage.
 - Nutrition numbers come from these tables or from a product's own label. Never fill in a missing one; show "not listed".
 

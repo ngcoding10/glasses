@@ -1,4 +1,6 @@
 // Everything the app remembers: list, taught looks, custom foods, settings. Kept in this browser only.
+// Taught looks are kept in IndexedDB (js/db.js); everything else in localStorage.
+import { allLooks, putLooks } from './db.js';
 const KEY = 'grocery-glasses-v1';
 const blank = () => ({ list: [], foods: [], taught: {}, cart: { yes: [], no: [] }, products: {}, settings: { speak: true, requireHand: true, barcodes: true, cartBar: 0.8 } });
 let s = blank();
@@ -6,9 +8,25 @@ try { const raw = JSON.parse(localStorage.getItem(KEY)); if (raw) s = { ...s, ..
 export const store = s;
 const subs = new Set();
 export const onChange = f => subs.add(f);
+export const MAX_LOOKS = 80;
 export function save() {
-  let ok = true; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { ok = false; }
+  const { taught, ...rest } = s;
+  let ok = true; try { localStorage.setItem(KEY, JSON.stringify(rest)); } catch { ok = false; }
   subs.forEach(f => f()); return ok;
+}
+
+// Adds looks to an item (or removes the item with looks = null) and writes it to IndexedDB.
+export async function setTaught(id, looks, add = true) {
+  if (looks === null) delete s.taught[id]; else s.taught[id] = (add ? [...(s.taught[id] || []), ...looks] : looks).slice(-MAX_LOOKS);
+  await putLooks(id, s.taught[id] || null); subs.forEach(f => f());
+}
+// Loads taught looks, and moves any left in localStorage by the first version into IndexedDB.
+export async function loadTaught() {
+  const old = s.taught, have = await allLooks();
+  s.taught = have;
+  for (const [id, l] of Object.entries(old || {})) if (!have[id]) await setTaught(id, l, false);
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  save();
 }
 
 // Embeddings are stored as 512 signed bytes in base64, about 700 characters a look.
@@ -23,10 +41,10 @@ export function unpack(b) {
 }
 
 export const exportAll = () => JSON.stringify({ kind: KEY, ...s });
-export function importAll(text) {
+export async function importAll(text) {
   const d = JSON.parse(text); if (d.kind !== KEY) throw new Error('That file was not exported from this app.');
   for (const k of ['list', 'foods']) if (Array.isArray(d[k])) { const have = new Set(s[k].map(x => x.id)); s[k].push(...d[k].filter(x => x && x.id && !have.has(x.id))); }
-  for (const [id, looks] of Object.entries(d.taught || {})) s.taught[id] = [...new Set([...(s.taught[id] || []), ...looks])].slice(-40);
+  for (const [id, looks] of Object.entries(d.taught || {})) await setTaught(id, [...new Set([...(s.taught[id] || []), ...looks])], false);
   for (const k of ['yes', 'no']) s.cart[k] = [...new Set([...s.cart[k], ...(d.cart?.[k] || [])])].slice(-40);
   Object.assign(s.products, d.products || {}); save();
 }

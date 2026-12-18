@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Teach</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Teach">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="teach.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="teach.css">
+</head>
+<body>
+<main id="cam-wrap">
+  <video id="cam" playsinline muted autoplay aria-label="Camera"></video>
+  <div id="frame" aria-hidden="true"></div>
+  <p id="guess" role="status">Tap Start to turn on the camera</p>
+  <p id="count"></p>
+</main>
+<section id="controls">
+  <form id="form" autocomplete="off">
+    <input id="name" list="names" placeholder="What is it?" aria-label="Name of the item" enterkeyhint="done" autocapitalize="sentences">
+    <button id="rec" type="submit">Start</button>
+  </form>
+  <datalist id="names"></datalist>
+  <progress id="prog" max="1" value="0"></progress>
+  <p id="msg" role="status">Fill the square with the item, type its name, tap Record. It records for about five seconds, so turn the item while it does.</p>
+  <p class="row"><button id="undo" class="quiet" type="button" disabled>Undo last</button><button id="next" class="quiet" type="button">Next item</button><button id="save" class="quiet" type="button">Save backup</button></p>
+  <details id="done"><summary>Taught so far</summary><ul id="list"></ul></details>
+  <p id="space" class="note"></p>
+</section>
+<script type="module" src="js/teach.js"></script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import { store, save, onChange, pack, exportAll, importAll } from './store.js';
+import { store, save, onChange, pack, exportAll, importAll, setTaught, loadTaught } from './store.js';
 import * as F from './foods.js';
 import { labelHtml, calories, esc } from './label.js';
 import * as V from './vision.js';
@@ -63,7 +63,7 @@ function listPanel() {
 let last = null;
 function place(id) {
   const f = F.byId(id); if (!f) return; const l = F.lineFor(f);
-  if (swap?.to === id && swap.from !== id && swap.look) { store.taught[id] = [...(store.taught[id] || []), pack(swap.look)].slice(-40); V.forget(); }
+  if (swap?.to === id && swap.from !== id && swap.look) { setTaught(id, [pack(swap.look)]).catch(() => {}); V.forget(); }
   if (l) { l.done = true; l.by = id; last = { line: l }; } else { const x = { id: crypto.randomUUID(), text: f.name, food: id, done: true, extra: true }; store.list.push(x); last = { line: x }; }
   save(); const nx = store.list.find(x => !x.done);
   say(l ? `${doneLine(f.name)}. ${nx ? 'Next, ' + nx.text : "That's everything on your list"}.` : `${f.name}, not on your list.`);
@@ -143,7 +143,7 @@ async function record(msg, n, how, keep) {
     $(msg).textContent = 'Getting the camera ready.'; await openCamera(); await V.load(p => $(msg).textContent = `Getting ready ${Math.round(p * 100)}%`);
     $('prog').hidden = false; const looks = []; let lead = 5;
     for (let i = 0; i < n; i++) { $(msg).textContent = lead > 0 ? 'Point the camera at it.' : how; const w = cam.videoWidth, h = cam.videoHeight, e = await V.embed(cam, V.middle(w, h)); if (lead-- > 0) { i--; await sleep(250); continue; } looks.push(pack(e)); $('prog').value = (i + 1) / n; await sleep(200); }
-    keep(looks); V.forget(); if (!save()) throw new Error('This browser is out of storage. Save a backup and forget a few items.');
+    await keep(looks); V.forget(); if (!save()) throw new Error('This browser is out of storage. Save a backup and forget a few items.');
     if (ui.mode === 'start' || ui.mode === 'loading') set({ mode: 'look' }); loop(); return true;
   } catch (e) { $(msg).textContent = WHY[e.name] || e.message; return false; }
   finally { busy = false; $('prog').hidden = true; document.querySelectorAll('#t-teach button').forEach(b => b.disabled = false); }
@@ -151,13 +151,13 @@ async function record(msg, n, how, keep) {
 $('teachform').onsubmit = async e => {
   e.preventDefault(); const name = $('teachname').value.trim(); if (!name) { $('teachmsg').textContent = 'Type a name first.'; return; }
   const exact = F.all().find(f => F.norm(f.name) === F.norm(name)), id = exact?.id || F.slug(name);
-  if (await record('teachmsg', 16, 'Recording. Keep turning it.', l => { if (!exact) F.addFood({ id, name }); store.taught[id] = [...(store.taught[id] || []), ...l].slice(-40); })) {
+  if (await record('teachmsg', 16, 'Recording. Keep turning it.', l => { if (!exact) F.addFood({ id, name }); return setTaught(id, l); })) {
     for (const l of store.list) if (!l.food) l.food = F.resolve(l.text); save();
     $('teachmsg').textContent = exact ? `Learned your ${exact.name.toLowerCase()}.` : `Learned ${name}. To give it a nutrition label, search for it in Foods.`; }
 };
-$('cart-no').onclick = () => record('cartmsg', 12, 'Recording. Look around the aisle.', l => store.cart.no = l);
-$('cart-yes').onclick = () => record('cartmsg', 14, 'Recording. Move over the whole cart.', l => store.cart.yes = l);
-$('taught').onclick = e => { const id = e.target.closest('.x') && e.target.closest('li').dataset.id; if (id) { delete store.taught[id]; V.forget(); save(); } };
+$('cart-no').onclick = () => record('cartmsg', 12, 'Recording. Look around the aisle.', l => { store.cart.no = l; });
+$('cart-yes').onclick = () => record('cartmsg', 14, 'Recording. Move over the whole cart.', l => { store.cart.yes = l; });
+$('taught').onclick = e => { const id = e.target.closest('.x') && e.target.closest('li').dataset.id; if (id) { setTaught(id, null); V.forget(); } };
 
 let findN = 0, hits = [];
 $('findform').onsubmit = e => e.preventDefault();
@@ -170,15 +170,16 @@ $('found').onclick = e => { const b = e.target.closest('button'); if (!b) return
   if (b.className === 'x') { const name = prompt('Use this label for which item?', $('teachname').value || ''); if (!name) return; const known = F.items.find(i => F.norm(i.name) === F.norm(name)); if (known) { $('datamsg').textContent = `${known.name} already has a label.`; return; } F.addFood({ id: F.slug(name), name: name.trim(), ...f }); $('datamsg').textContent = `${name.trim()} now uses ${f.usdaName}.`; return; }
   go('shop'); labelPanel({ ...f, name: f.name || f.usdaName }); };
 document.querySelectorAll('[data-set]').forEach(i => i.oninput = () => { S[i.dataset.set] = i.type === 'checkbox' ? i.checked : +i.value; if (i.dataset.set === 'requireHand') track.o.requireHand = S.requireHand; save(); });
-$('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const t = await f.text(); if (/\.json$/i.test(f.name)) { importAll(t); V.forget(); $('datamsg').textContent = 'Backup loaded.'; } else $('datamsg').textContent = `${F.importCsv(t)} foods added to your table.`; } catch (x) { $('datamsg').textContent = x.message; } e.target.value = ''; };
+$('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const t = await f.text(); if (/\.json$/i.test(f.name)) { await importAll(t); V.forget(); $('datamsg').textContent = 'Backup loaded.'; } else $('datamsg').textContent = `${F.importCsv(t)} foods added to your table.`; } catch (x) { $('datamsg').textContent = x.message; } e.target.value = ''; };
 $('export').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportAll()], { type: 'application/json' })); a.download = 'taught.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
 /* ---------- Start up ---------- */
 onChange(() => { render(); draw(); });
 draw();
 await F.loadFoods();
+await loadTaught().catch(e => console.error(e));
 // taught.json in the data folder carries what you taught on the phone over to the glasses.
-try { const r = await fetch('data/taught.json'); if (r.ok) { const t = await r.text(); const mark = t.length + ':' + t.slice(-40); if (store.seeded !== mark && t.trim() !== '{}') { importAll(t); store.seeded = mark; save(); } } } catch {}
+try { const r = await fetch('data/taught.json'); if (r.ok) { const t = await r.text(); const mark = t.length + ':' + t.slice(-40); if (store.seeded !== mark && t.trim() !== '{}') { await importAll(t); store.seeded = mark; save(); } } } catch {}
 const m = location.hash.match(/^#list=(.*)/); if (m) { const have = new Set(store.list.filter(l => !l.done).map(l => l.text.toLowerCase())); addLines(decodeURIComponent(m[1]).split(',').filter(t => !have.has(t.trim().toLowerCase())).join(',')); history.replaceState(null, '', location.pathname + location.search); }
 for (const l of store.list) if (!l.food) l.food = F.resolve(l.text);
 render(); draw();
