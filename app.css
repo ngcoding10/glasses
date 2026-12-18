@@ -1,0 +1,82 @@
+:root { --ink:#132019; --paper:#f3f6f2; --line:#d3dbd3; --leaf:#17693a; --soft:#56645b; --sticker:#ffd23f; --ok:#7dffa8; --tab:58px;
+  font:17px/1.4 -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+* { box-sizing:border-box; margin:0; }
+[hidden] { display:none !important; }
+html,body { height:100%; overscroll-behavior:none; }
+body { background:#000; color:var(--ink); overflow:hidden; -webkit-tap-highlight-color:transparent; }
+button,input { font:inherit; color:inherit; }
+button,.btn { border:0; border-radius:12px; background:var(--leaf); color:#fff; font-weight:600; padding:0 18px; min-height:48px; cursor:pointer; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; }
+button:disabled { opacity:.45; }
+.quiet { background:#e1e8e1; color:var(--ink); }
+:focus-visible { outline:3px solid var(--sticker); outline-offset:2px; }
+
+#stage { position:fixed; inset:0 0 calc(var(--tab) + env(safe-area-inset-bottom)) 0; overflow:hidden; background:#000; }
+#cam { width:100%; height:100%; object-fit:cover; display:block; }
+
+/* The glasses view: one 600 x 600 square. Every size is a share of its width, so the phone shows exactly what the lens will. */
+#hud { position:absolute; left:50%; bottom:max(0px, calc(50% - min(50vw,300px))); transform:translateX(-50%); width:min(100vw,600px); aspect-ratio:1; container-type:inline-size; color:#fff; }
+#hud > * { position:absolute; left:4cqw; right:4cqw; }
+body:not(.glasses) #hud { text-shadow:0 1px 3px rgb(0 0 0/.85), 0 0 14px rgb(0 0 0/.55); }
+#next { top:4cqw; font-size:4cqw; line-height:1.2; display:flex; justify-content:space-between; gap:4cqw; align-items:baseline; }
+#next strong { font-size:5.4cqw; font-weight:700; }
+#next span { color:#e4e6eb; white-space:nowrap; font-variant-numeric:tabular-nums; }
+#think { top:13cqw; font:2.7cqw/1.4 ui-monospace, Menlo, monospace; color:#e4e6eb; white-space:pre-line; }
+#card { bottom:22cqw; display:flex; flex-direction:column; gap:2cqw; align-items:flex-start; }
+/* The fruit-sticker name tag. */
+.tag { border:.7cqw solid var(--sticker); color:var(--sticker); border-radius:50%/50%; padding:2.2cqw 7cqw 2.6cqw; font-size:8.6cqw; line-height:1.05; font-weight:800; letter-spacing:-.01em; max-width:92cqw; animation:stick .22s cubic-bezier(.2,1.3,.5,1); text-wrap:balance; text-align:center; }
+.tag.long { font-size:6cqw; border-radius:8cqw; }
+@keyframes stick { from { transform:scale(.8) rotate(-4deg); opacity:0; } }
+.done .tag { border-color:var(--ok); color:var(--ok); text-decoration:line-through; text-decoration-thickness:.7cqw; }
+.sub { font-size:4.3cqw; line-height:1.3; font-weight:500; }
+.sub.dim { color:#e4e6eb; }
+#keys { bottom:4cqw; display:flex; gap:2.5cqw; }
+#keys button, #panel button { min-height:14.6cqw; font-size:4.3cqw; padding:0 5cqw; border-radius:4cqw; background:#1c1e21; border:.4cqw solid #b0b3b8; color:#fff; text-shadow:none; }
+#keys button.main { background:#fff; color:#000; border-color:#fff; }
+#stage button:focus-visible { outline:1cqw solid var(--sticker); outline-offset:.6cqw; }
+#panel { position:absolute; inset:0; margin:auto; max-width:600px; container-type:inline-size; background:rgb(0 0 0/.97); color:#fff; padding:calc(16px + env(safe-area-inset-top)) 16px 16px; overflow-y:auto; }
+#panel > * + * { margin-top:2cqw; }
+#panel li { font-size:5cqw; padding:1.4cqw 0; list-style:none; border-bottom:1px solid #55585c; }
+#panel ul { padding:0; }
+#panel li.off { text-decoration:line-through; color:#b0b3b8; }
+#panel form { display:flex; gap:2cqw; }
+#panel input { flex:1; min-width:0; min-height:14.6cqw; background:#0a0a0f; border:.4cqw solid #b0b3b8; border-radius:4cqw; padding:0 4cqw; color:#fff; font-size:4.6cqw; }
+
+.nf { font-family:"Helvetica Neue", Helvetica, Arial, sans-serif; color:#fff; border:.5cqw solid #fff; padding:1.4cqw 2.6cqw 1cqw; font-size:3.35cqw; line-height:1.22; }
+.nf h3 { font-size:6.4cqw; font-weight:800; line-height:1.05; border-bottom:.3cqw solid #fff; padding-bottom:.6cqw; }
+.nf-size { display:flex; justify-content:space-between; gap:3cqw; font-weight:700; border-bottom:1.6cqw solid #fff; padding:.5cqw 0; }
+.nf-size span:last-child { text-align:right; }
+.nf-cal { display:flex; justify-content:space-between; align-items:baseline; font-weight:800; font-size:5cqw; border-bottom:.9cqw solid #fff; }
+.nf-cal strong { font-size:8.4cqw; line-height:1; }
+.nf table { width:100%; border-collapse:collapse; }
+.nf th { text-align:left; font-weight:400; } .nf th b { font-weight:800; }
+.nf td { text-align:right; font-weight:700; font-variant-numeric:tabular-nums; } .nf thead td { font-size:2.8cqw; }
+.nf tr + tr > *, .nf tbody tr > * { border-top:.15cqw solid #b0b3b8; padding:.28cqw 0; }
+.nf .in th { padding-left:3.4cqw; }
+.nf-vit { border-top:1.6cqw solid #fff; } .nf-vit tbody { display:grid; grid-template-columns:1fr 1fr; column-gap:4cqw; } .nf-vit tr { display:flex; justify-content:space-between; border-top:.15cqw solid #b0b3b8; } .nf-vit tr > * { border:0 !important; }
+.nf-src { font-size:2.5cqw; color:#e4e6eb; border-top:.3cqw solid #fff; padding-top:.5cqw; } .nf-none { padding:3cqw 0; font-size:4.2cqw; }
+
+/* On the phone the tag sits over a camera picture, so it gets a solid fill. The lens gets an outline to keep the view clear. */
+body:not(.glasses) .tag { background:var(--sticker); color:#14180a; text-shadow:none; } body:not(.glasses) .done .tag { background:var(--ok); color:#06240f; }
+
+/* Phone-only screens */
+.sheet { position:fixed; inset:0 0 calc(var(--tab) + env(safe-area-inset-bottom)) 0; background:var(--paper); overflow-y:auto; padding:calc(18px + env(safe-area-inset-top)) 18px 32px; }
+body.teaching #stage { bottom:auto; height:42vh; z-index:2; } body.teaching #hud { display:none; } body.teaching #t-teach { top:42vh; padding-top:18px; }
+h1 { font-size:32px; letter-spacing:-.02em; line-height:1.1; margin-bottom:14px; } h2 { font-size:20px; margin:30px 0 8px; }
+.note { color:var(--soft); font-size:15px; margin:6px 0 12px; text-wrap:pretty; } .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+.sheet form { display:flex; gap:10px; } .sheet input:not([type=checkbox]):not([type=range]) { flex:1; min-width:0; min-height:48px; border:1.5px solid #9aa89d; border-radius:12px; background:#fff; padding:0 14px; }
+.sheet ul { list-style:none; padding:0; margin-top:10px; } .sheet li { display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--line); min-height:56px; }
+li .go { flex:1; min-width:0; background:none; color:inherit; justify-content:flex-start; text-align:left; white-space:normal; padding:8px 0; font-weight:500; flex-direction:column; align-items:flex-start; border-radius:0; } li small { color:var(--soft); font-weight:400; }
+li .x { background:none; color:var(--soft); padding:0 8px; font-weight:500; font-size:15px; }
+li.off .go > span { text-decoration:line-through; color:var(--soft); }
+.set { display:flex; align-items:center; gap:12px; min-height:48px; border-bottom:1px solid var(--line); flex-wrap:wrap; } .set input[type=checkbox] { width:22px; height:22px; accent-color:var(--leaf); } .set input[type=range] { flex:1 1 100%; accent-color:var(--leaf); min-height:40px; }
+progress { width:100%; height:10px; margin-top:12px; accent-color:var(--leaf); }
+#tabs { position:fixed; inset:auto 0 0 0; display:flex; background:#0e1511; padding-bottom:env(safe-area-inset-bottom); z-index:3; }
+#tabs button { flex:1; min-height:var(--tab); background:none; border-radius:0; color:#a9b6ad; padding:0; font-size:15px; } #tabs button[aria-current] { color:#fff; box-shadow:inset 0 3px 0 var(--sticker); }
+
+/* On the glasses: no camera picture, no tabs. Black is see-through there. */
+.glasses #cam { position:absolute; width:2px; height:2px; opacity:.01; } .glasses #tabs, .glasses #sheets { display:none; }
+.glasses #stage { inset:0; } .glasses #hud { bottom:auto; top:0; width:min(100vw,100vh,600px); } .glasses #panel { background:#000; width:min(100vw,100vh,600px); height:min(100vw,100vh,600px); margin:0; padding:12px 20px; }
+.glasses .nf { font-size:3.05cqw; line-height:1.2; padding:1cqw 2.2cqw .6cqw; } .glasses .nf h3 { font-size:5.2cqw; } .glasses .nf-size { border-bottom-width:1cqw; } .glasses .nf-cal strong { font-size:6.4cqw; } .glasses .nf-vit { border-top-width:1cqw; } .glasses .nf-src { display:none; } .glasses #panel button { min-height:12.5cqw; } .glasses .nf thead { display:none; }
+.glasses .nf .in th { padding-left:2.4cqw; }
+@media (prefers-reduced-motion:reduce) { .tag { animation:none; } }
+@media (min-width:700px) { .sheet { max-width:600px; margin-inline:auto; } }

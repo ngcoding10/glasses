@@ -1,0 +1,70 @@
+// The food table. Recognition only ever produces an id; everything else is looked up here.
+import { store, save } from './store.js';
+export const KEYS = ['kcal','fat','sat','trans','chol','sodium','carb','fiber','sugar','protein','vitD','calcium','iron','potassium','vitA','vitC'];
+export let items = [];
+let usda = null;
+export async function loadFoods() { items = await (await fetch('data/items.json')).json(); }
+export const all = () => [...items, ...store.foods];
+export const byId = id => items.find(i => i.id === id) || store.foods.find(i => i.id === id) || store.products[id] || null;
+
+export const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9% ]+/g, ' ').replace(/\s+/g, ' ').trim()
+  .split(' ').map(w => w.length > 3 ? w.replace(/(ch|sh|x)es$/, '$1').replace(/ies$/, 'y').replace(/oes$/, 'o').replace(/([^s])s$/, '$1') : w).join(' ');
+const namesOf = f => [f.name, ...(f.aliases || [])].map(norm);
+
+// "2 ripe mangoes" -> the mango entry. Exact names win, then the longest known name inside the text.
+export function resolve(text) {
+  const q = norm(text.replace(/^\s*[\d./]+\s*(x|lbs?|oz|bags?|bunch(es)?|cans?|pounds?|boxes|box)?\s+(of\s+)?/i, ''));
+  if (!q) return null;
+  const exact = all().find(f => norm(f.name) === q) || all().find(f => namesOf(f).includes(q)); if (exact) return exact.id;
+  let best = null;
+  for (const f of all()) for (const n of namesOf(f)) if (n.length > 2 && ` ${q} `.endsWith(` ${n} `) && (!best || n.length > best.n)) best = { id: f.id, n: n.length };
+  return best?.id ?? null;
+}
+
+// Which open list line does this food satisfy?
+export function lineFor(food) {
+  if (!food) return null;
+  const open = store.list.filter(l => !l.done), names = namesOf(food);
+  return open.find(l => l.food === food.id) || open.find(l => names.includes(norm(l.text)))
+    || (food.barcode ? open.find(l => { const have = new Set(norm(`${food.brand || ''} ${food.name}`).split(' ')); const want = norm(l.text).split(' '); return want.every(w => have.has(w)); }) : null) || null;
+}
+
+export async function loadUsda() { return usda ||= await (await fetch('data/usda-all.json')).json(); }
+export async function searchUsda(q, n = 25) {
+  const d = await loadUsda(), w = norm(q).split(' ').filter(Boolean); if (!w.length) return [];
+  return d.foods.map(f => { const t = norm(f[1]); if (!w.every(x => t.includes(x))) return null; return { f, r: (w.every(x => ` ${t} `.includes(` ${x} `)) ? 0 : 200) + (t.startsWith(w[0] + ' ') ? 0 : 50) + (/\braw\b/.test(t) ? 0 : 10) + t.length / 10 }; })
+    .filter(Boolean).sort((a, b) => a.r - b.r).slice(0, n).map(({ f }) => ({ usda: f[0], usdaName: f[1], grams: f[2], serving: f[3], per100: f[4] }));
+}
+export const slug = t => 'my-' + norm(t).replace(/ /g, '-');
+export function addFood(f) { const i = store.foods.findIndex(x => x.id === f.id); if (i >= 0) store.foods[i] = { ...store.foods[i], ...f }; else store.foods.push(f); save(); return byId(f.id); }
+
+// CSV: name is required. aliases (split by ;), serving, grams, and any nutrient column per serving.
+export function importCsv(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) { const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; } else cell += c; }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const head = (rows.shift() || []).map(h => h.trim().toLowerCase()), at = n => head.indexOf(n.toLowerCase());
+  if (at('name') < 0) throw new Error('The first row needs a column called name.');
+  let n = 0;
+  for (const r of rows) { const g = k => at(k) < 0 ? '' : (r[at(k)] || '').trim(); if (!g('name')) continue;
+    const grams = parseFloat(g('grams')) || 100, per100 = KEYS.map(k => { const v = parseFloat(g(k)); return isNaN(v) ? null : v * 100 / grams; });
+    const f = { id: slug(g('name')), name: g('name'), aliases: g('aliases').split(';').map(x => x.trim()).filter(Boolean), serving: g('serving') || `${grams} g`, grams, per100: per100.some(v => v != null) ? per100 : undefined, source: 'Your table' };
+    const i = store.foods.findIndex(x => x.id === f.id); if (i >= 0) store.foods[i] = f; else store.foods.push(f); n++; }
+  save(); return n;
+}
+
+// Packaged food by barcode, from Open Food Facts. Every product found is kept for offline use.
+export async function product(code) {
+  const id = 'upc-' + code; if (store.products[id]) return store.products[id];
+  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,serving_size,serving_quantity,nutriments`);
+  if (r.status === 404) return null; if (!r.ok) throw new Error('lookup ' + r.status);
+  const p = (await r.json()).product; if (!p?.product_name) return null;
+  const n = p.nutriments || {}, g = (k, m = 1) => typeof n[k + '_100g'] === 'number' ? n[k + '_100g'] * m : null;
+  const per100 = [g('energy-kcal'), g('fat'), g('saturated-fat'), g('trans-fat'), g('cholesterol', 1e3), g('sodium', 1e3), g('carbohydrates'), g('fiber'), g('sugars'), g('proteins'), g('vitamin-d', 1e6), g('calcium', 1e3), g('iron', 1e3), g('potassium', 1e3), g('vitamin-a', 1e6), g('vitamin-c', 1e3)];
+  const grams = +p.serving_quantity || 100;
+  const f = { id, barcode: code, name: p.product_name, brand: (p.brands || '').split(',')[0], serving: p.serving_size || `${grams} g`, grams, per100: per100[0] == null && per100[1] == null ? undefined : per100, source: 'Open Food Facts' };
+  store.products[id] = f; save(); return f;
+}
