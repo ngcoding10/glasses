@@ -170,8 +170,8 @@ let findN = 0, hits = [];
 $('findform').onsubmit = e => e.preventDefault();
 $('find').oninput = async () => {
   const me = ++findN, q = $('find').value.trim(); if (q.length < 2) { $('found').innerHTML = ''; return; } await sleep(180); if (me !== findN) return;
-  const own = F.all().filter(f => F.norm(f.name).includes(F.norm(q))).slice(0, 5), u = await F.searchUsda(q); if (me !== findN) return; hits = [...own, ...u];
-  $('found').innerHTML = hits.map((f, i) => `<li data-i="${i}"><button class="go"><span>${esc(f.name || f.usdaName)}</span><small>${calories(f) ?? 'No'} calories, ${esc(f.serving || 'nothing saved')}</small></button>${f.usda && !f.name ? '<button class="x">Use for</button>' : ''}</li>`).join('') || '<li>Nothing matches.</li>';
+  const own = [...F.all().filter(f => F.norm(f.name).includes(F.norm(q))).slice(0, 5), ...F.searchShelf(q)], u = await F.searchUsda(q); if (me !== findN) return; hits = [...own, ...u];
+  $('found').innerHTML = hits.map((f, i) => `<li data-i="${i}"><button class="go"><span>${esc(f.name ? (f.barcode && f.brand ? `${f.name}, ${f.brand}` : f.name) : f.usdaName)}</span><small>${calories(f) ?? 'No'} calories, ${esc(f.serving || 'nothing saved')}</small></button>${f.usda && !f.name ? '<button class="x">Use for</button>' : ''}</li>`).join('') || '<li>Nothing matches.</li>';
 };
 $('found').onclick = e => { const b = e.target.closest('button'); if (!b) return; const f = hits[b.closest('li').dataset.i];
   if (b.className === 'x') { const name = prompt('Use this label for which item?', $('teachname').value || ''); if (!name) return; const known = F.items.find(i => F.norm(i.name) === F.norm(name)); if (known) { $('datamsg').textContent = `${known.name} already has a label.`; return; } F.addFood({ id: F.slug(name), name: name.trim(), ...f }); $('datamsg').textContent = `${name.trim()} now uses ${f.usdaName}.`; return; }

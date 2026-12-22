@@ -1,11 +1,17 @@
 // The food table. Recognition only ever produces an id; everything else is looked up here.
 import { store, save } from './store.js';
+import { kindOf } from './words.js';
 export const KEYS = ['kcal','fat','sat','trans','chol','sodium','carb','fiber','sugar','protein','vitD','calcium','iron','potassium','vitA','vitC'];
 export let items = [];
 let usda = null;
 export async function loadFoods() { items = await (await fetch('data/items.json')).json(); }
+// Whole Foods and 365 products with their own labels, gathered by gather.html. Works with no signal.
+let shelf = new Map();
+const bare = code => String(code).replace(/^0+/, ''); // the same barcode is written with 12 or 13 digits
+export async function loadShelf() { try { const r = await fetch('data/products.json'); if (r.ok) shelf = new Map((await r.json()).map(p => [bare(p.barcode), p])); } catch {} return shelf.size; }
+export const searchShelf = (q, n = 8) => { const w = norm(q).split(' ').filter(Boolean); if (!w.length) return []; const out = []; for (const p of shelf.values()) { const t = ` ${norm(`${p.brand} ${p.name}`)} `; if (w.every(x => t.includes(` ${x}`))) out.push([t.length, p]); } return out.sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]); };
 export const all = () => [...items, ...store.foods];
-export const byId = id => items.find(i => i.id === id) || store.foods.find(i => i.id === id) || store.products[id] || null;
+export const byId = id => items.find(i => i.id === id) || store.foods.find(i => i.id === id) || store.products[id] || (id?.startsWith?.('upc-') && shelf.get(bare(id.slice(4)))) || null;
 
 export const norm = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9% ]+/g, ' ').replace(/\s+/g, ' ').trim()
   .split(' ').map(w => w.length > 3 ? w.replace(/(ch|sh|x)es$/, '$1').replace(/ies$/, 'y').replace(/oes$/, 'o').replace(/([^s])s$/, '$1') : w).join(' ');
@@ -25,7 +31,7 @@ export function resolve(text) {
 export function lineFor(food) {
   if (!food) return null;
   const open = store.list.filter(l => !l.done), names = namesOf(food);
-  return open.find(l => l.food === food.id) || open.find(l => names.includes(norm(l.text)))
+  return open.find(l => l.food === food.id) || (food.barcode && byId(food.kind) ? lineFor(byId(food.kind)) : null) || open.find(l => names.includes(norm(l.text)))
     || (food.barcode ? open.find(l => { const have = new Set(norm(`${food.brand || ''} ${food.name}`).split(' ')); const want = norm(l.text).split(' '); return want.every(w => have.has(w)); }) : null) || null;
 }
 
@@ -58,13 +64,13 @@ export function importCsv(text) {
 
 // Packaged food by barcode, from Open Food Facts. Every product found is kept for offline use.
 export async function product(code) {
-  const id = 'upc-' + code; if (store.products[id]) return store.products[id];
+  const id = 'upc-' + code, known = byId(id); if (known) return known;
   const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,serving_size,serving_quantity,nutriments`);
   if (r.status === 404) return null; if (!r.ok) throw new Error('lookup ' + r.status);
   const p = (await r.json()).product; if (!p?.product_name) return null;
   const n = p.nutriments || {}, g = (k, m = 1) => typeof n[k + '_100g'] === 'number' ? n[k + '_100g'] * m : null;
   const per100 = [g('energy-kcal'), g('fat'), g('saturated-fat'), g('trans-fat'), g('cholesterol', 1e3), g('sodium', 1e3), g('carbohydrates'), g('fiber'), g('sugars'), g('proteins'), g('vitamin-d', 1e6), g('calcium', 1e3), g('iron', 1e3), g('potassium', 1e3), g('vitamin-a', 1e6), g('vitamin-c', 1e3)];
   const grams = +p.serving_quantity || 100;
-  const f = { id, barcode: code, name: p.product_name, brand: (p.brands || '').split(',')[0], serving: p.serving_size || `${grams} g`, grams, per100: per100[0] == null && per100[1] == null ? undefined : per100, source: 'Open Food Facts' };
+  const f = { id, barcode: code, name: p.product_name, brand: (p.brands || '').split(',')[0], kind: kindOf(p.product_name, items, p.brands || '') || undefined, serving: p.serving_size || `${grams} g`, grams, per100: per100[0] == null && per100[1] == null ? undefined : per100, source: 'Open Food Facts' };
   store.products[id] = f; save(); return f;
 }

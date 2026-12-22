@@ -3,7 +3,7 @@
 // Keeps only recognition patterns and product facts, never the photos.
 import * as F from './foods.js';
 import * as V from './vision.js';
-import { typeOfName, matchWords } from './words.js';
+import { kindOf, matchWords } from './words.js';
 import { loadReader, readWords } from './read.js';
 import { getWeb, putWeb } from './db.js';
 import { zip } from './zip.js';
@@ -14,7 +14,8 @@ const $ = id => document.getElementById(id), sleep = ms => new Promise(r => setT
 const say = t => { $('msg').textContent = t; }, bar = v => { $('bar').value = v; };
 const LOOSE = new Set(['Produce', 'Household', 'Personal care', 'Supplements']);
 export const kinds = () => F.items.filter(i => !LOOSE.has(i.dept) && !i.nofood);
-const EACH = 48, SPARE = 8; // 8 more per kind are kept apart to measure with
+const EACH = 48, SPARE = 8, RULE = 2; // raise RULE when names are sorted into kinds differently, so the table is read again
+// 8 more per kind are kept apart to measure with
 let running = false;
 
 // ---- the product table ----
@@ -44,12 +45,12 @@ function facts(r, name, type) {
 }
 // One pass over the table: every US product gets a kind from its name. Keeps the best-known ones with a photo, and every Whole Foods one.
 async function scan() {
-  const s = await getWeb('scan') || { done: [], pick: {}, products: {}, us: 0, named: 0 }; if (s.complete) return s;
+  let s = await getWeb('scan'); if (s?.rule !== RULE) s = { rule: RULE, done: [], pick: {}, products: {}, us: 0, named: 0 }; if (s.complete) return s;
   await bytes(0, 4); const meta = await parquetMetadataAsync({ byteLength: size, slice: (a, b = size) => bytes(a, b) }), groups = meta.row_groups, done = new Set(s.done), want = new Set(kinds().map(k => k.id)); let next = 0, failed = null, saved = Date.now();
   const one = async i => {
     const g = groups[i], A = await columns(meta, g, 'brands', 'countries_tags', ['brands', 'code', 'countries_tags']); if (!A.some(r => r.countries_tags?.includes('en:united-states'))) return;
     const B = await columns(meta, g, 'popularity_key', 'stores', ['popularity_key', 'product_name', 'scans_n', 'serving_quantity', 'serving_size', 'stores']), rows = [];
-    A.forEach((r, k) => { if (!r.countries_tags?.includes('en:united-states') || !r.code) return; s.us++; const o = { ...r, ...B[k] }, name = nameOf(o); if (!name) return; const type = typeOfName(name, F.items), wf = isWF(o); if (type) s.named++; if (wf || want.has(type)) rows.push([k, o, name, type, wf]); });
+    A.forEach((r, k) => { if (!r.countries_tags?.includes('en:united-states') || !r.code) return; s.us++; const o = { ...r, ...B[k] }, name = nameOf(o); if (!name) return; const type = kindOf(name, F.items, o.brands || ''), wf = isWF(o); if (type) s.named++; if (wf || want.has(type)) rows.push([k, o, name, type, wf]); });
     if (!rows.length) return; const C = await columns(meta, g, 'images', 'images', ['images']), D = rows.some(r => r[4]) ? await columns(meta, g, 'nutriments', 'nutriments', ['nutriments']) : null;
     for (const [k, o, name, type, wf] of rows) {
       const img = frontOf(C[k]); if (wf) s.products[o.code] = { ...facts({ ...o, ...D[k] }, name, type), img: img || undefined };
@@ -78,17 +79,19 @@ async function words(b) { place(bx, 480, b); return [...matchWords(await readWor
 export async function gather() {
   running = true; const s = await scan(); if (!running) return s;
   await V.load(p => say(`Loading the recognizer ${Math.round(p * 100)}%`)); await loadReader().catch(() => {}); const v = V.modelVersion(), list = kinds().filter(k => s.pick[k.id]?.length); let n = 0, total = 0;
-  let ahead = null; const batch = l => Promise.all(l.map(async p => [p, await fetchPhoto(p)]));
-  for (const it of list) { n++; const had = await getWeb('look:' + it.id); if (had?.v === v) { total += had.looks.length; continue; } if (!running) break;
-    const looks = [], test = [], l = s.pick[it.id]; ahead = batch(l.slice(0, 8));
-    for (let i = 0; i < l.length && looks.length + test.length < EACH + SPARE; i += 8) { const got = await ahead; ahead = i + 8 < l.length && looks.length + test.length + 8 < EACH + SPARE + 8 ? batch(l.slice(i + 8, i + 16)) : Promise.resolve([]);
-      for (const [p, b] of got) { if (!b) continue; const e = await pattern(b); if (l.length >= 14 && (looks.length + test.length) % 7 === 6 && test.length < SPARE) test.push({ e, c: p[0], w: await words(b).catch(() => []) }); else if (looks.length < EACH) looks.push({ e, c: p[0] }); b.close(); }
-      say(`${it.name}: ${looks.length} photos. ${list.length - n} kinds to go, ${total + looks.length} photos studied.`); }
-    await putWeb('look:' + it.id, { v, looks, test }); total += looks.length; bar(.35 + .65 * n / list.length);
+  const known = new Map(); for (const [, l] of Object.entries(await gathered(true))) for (const x of [...l.looks, ...l.test]) known.set(x.c, x); // a photo is only studied once
+  for (const it of list) { n++; const had = await getWeb('look:' + it.id); if (had?.v === v && had.rule === RULE) { total += had.looks.length; continue; } if (!running) break;
+    const looks = [], test = [], l = s.pick[it.id], line = []; let next = 0; const fill = () => { while (line.length < 14 && next < l.length && looks.length + test.length + line.length < EACH + SPARE + 4) { const p = l[next++]; line.push([p, known.has(p[0]) ? null : fetchPhoto(p)]); } };
+    for (fill(); line.length && looks.length + test.length < EACH + SPARE; fill()) {
+      const [p, coming] = line.shift(), old = known.get(p[0]), spare = l.length >= 14 && (looks.length + test.length) % 7 === 6 && test.length < SPARE;
+      const b = old && !(spare && !old.w) ? null : await (coming || fetchPhoto(p)); if (!b && !old) continue;
+      const e = old?.e || await pattern(b); if (spare) test.push({ e, c: p[0], w: old?.w || await words(b).catch(() => []) }); else if (looks.length < EACH) looks.push({ e, c: p[0] }); b?.close();
+      if (looks.length % 6 === 0) say(`${it.name}: ${looks.length} photos. ${list.length - n} kinds to go, ${total + looks.length} photos studied.`); }
+    await putWeb('look:' + it.id, { v, rule: RULE, looks, test }); total += looks.length; bar(.35 + .65 * n / list.length);
   }
   await V.loadWeb(); V.forget(); const done = running; running = false; if (done) say(`Done. ${list.length} kinds of package, ${total} photos studied, ${Object.keys(s.products).length} Whole Foods products.`); return s;
 }
-export async function gathered() { const out = {}, v = V.modelVersion(); for (const k of kinds()) { const l = await getWeb('look:' + k.id); if (l && (!v || l.v === v)) out[k.id] = l; } return out; }
+export async function gathered(any = false) { const out = {}, v = V.modelVersion(); for (const k of kinds()) { const l = await getWeb('look:' + k.id); if (l && (!v || l.v === v) && (any || l.rule === RULE)) out[k.id] = l; } return out; }
 
 // ---- how well it works ----
 const unit = a => { const o = Float32Array.from(a); let n = 0; for (const x of o) n += x * x; n = Math.sqrt(n); return o.map(x => x / n); };

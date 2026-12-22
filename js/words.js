@@ -47,3 +47,36 @@ export function typeOfName(name, foods) {
   for (let i = 0; i < cut.length; i++) for (const p of starts.get(cut[i]) || []) if (p.w.every((w, k) => cut[i + k] === w)) { const end = i + p.w.length; if (!best || end > best.end || (end === best.end && p.w.length > best.n) || (end === best.end && p.w.length === best.n && p.main && !best.main)) best = { id: p.id, end, n: p.w.length, main: p.main }; }
   return best?.id ?? null;
 }
+
+// Stricter, for products: the item has to be the thing itself, with only descriptions around it. "Oyster Sauce" is not
+// oysters and "Vanilla Yogurt Bar, Strawberry" is not strawberries. Returns null when unsure, because a wrong kind would
+// cross off the wrong line.
+let PLAIN, FLAVOR, FRESH, VAGUE; // filled on first use, because foods.js and this file load each other
+function lists() {
+  const set = t => new Set(norm(t).split(' '));
+  PLAIN = set(`organic roasted unroasted toasted salted unsalted lightly sea himalayan original natural all plain classic traditional whole wholes sliced slice slices shredded crumbled crumbles crumble grated diced chopped minced crushed ground stick sticks
+  large medium small mini jumbo extra super big giant firm silken loin arabica roast decaf grade a aa oz lb lbs g kg ml l ct count pack packs family size sized value bag can cans canned jar bottle bottled box boxed pouch cup cups tub loaf carton single serve unsweetened sweetened less reduced low lower lowfat fat free nonfat skim full part no non zero added sodium calorie light lite
+  gluten dairy lactose vegan vegetarian keto paleo kosher halal gmo usda certified certifed fresh freshly frozen dry dried raw pitted unpitted seedless seeded unseeded shelled unshelled inshell boneless skinless bone skin on off thin thick cut cuts center end piece pieces half halves floret spear tip baby young style flavor flavored flavour naturally artificially restaurant kettle cooked uncooked precooked fully smoked hardwood applewood uncured cured seasoned marinated blanched unblanched sprouted fermented instant quick rolled steel old fashioned
+  pasture raised cage range grass fed finished farm farmed wild caught sustainably responsibly atlantic pacific alaskan alaska sockeye coho norwegian local premium select choice prime best quality gourmet artisan homestyle home made homemade stone world handmade hand crafted crafted simply simple pure virgin refined unrefined unfiltered filtered cold pressed fine coarse powder powdered stuffed breaded crusted baked oven popped puffed
+  italian french greek mexican american california californian spanish english thai japanese korean moroccan turkish sicilian mild hot spicy sharp aged creamy crunchy smooth chunky crispy crunch soft tender ripe red green yellow white black brown golden blue purple dark pink
+  and or of the an our my new with percent dha omega 100% 2% 1% 0% peeled unpeeled washed ready to eat cook air chilled vacuum packed blend mix mixed assorted variety bulk everyday 365 food market brand imported product fillet filet portion strip link patty ring tail claw meat leg cocktail deluxe fancy supreme halves kernel nut seed fruit berry bean`);
+  FLAVOR = set('honey maple vanilla cinnamon garlic herb lemon lime salt sugar pepper chocolate caramel butter cheese strawberry raspberry blueberry peach mango cherry orange apple coconut banana smoke bbq barbecue buffalo teriyaki sriracha chipotle jalapeno onion rosemary basil ginger mint cocoa mocha espresso');
+  FRESH = set('organic fresh baby large medium small mini jumbo extra bag count ct lb lbs oz g ripe ready to eat red green yellow white black brown golden blue purple pink local whole pack loose bunch bunched grade a premium california californian usda the and of on vine seedless hothouse greenhouse grown natural sweet hass haas');
+  VAGUE = new Set(['fish', 'beef', 'chicken', 'turkey', 'salad', 'candy', 'melon', 'plant', 'vanilla', 'wing', 'rib', 'squash', 'steak', 'wrap', 'candle', 'danish', 'gala', 'fuji', 'halo', 'cutie', 'puff', 'supplement', 'plant based', 'pepper', 'chip', 'juice shot', 'smoke'].map(norm));
+}
+const HOUSE = /\b(whole ?foods?( market)?( kitchens?)?|365( everyday value)?( by)?|everyday value)\b/gi;
+export function kindOf(name, foods, brand = '') {
+  if (!PLAIN) lists(); typeOfName('', foods); const dept = new Map(foods.map(f => [f.id, f.dept])), own = new Set(norm(brand).split(' ').filter(x => x.length > 2));
+  const parts = name.replace(HOUSE, ' ').replace(/\([^)]*\)|&\w+;/g, ' ').split(/[,:;|]| [-–—] /).map(p => p.replace(/\s(with|w\/|made from|in|for|from)\s.*$/i, '')), found = [];
+  const small = x => /^\d/.test(x) || x.length < 2, plain = x => PLAIN.has(x) || own.has(x) || small(x), soft = x => PLAIN.has(x) || small(x) || FLAVOR.has(x), fresh = x => FRESH.has(x) || own.has(x) || small(x);
+  const mild = p => p.w.some(x => FLAVOR.has(x)) && p.w.every(x => FLAVOR.has(x) || PLAIN.has(x)); // only a flavor, such as sea salt
+  const last = (w, skip) => { let b = null; for (let i = 0; i < w.length; i++) for (const p of starts.get(w[i]) || []) if (!VAGUE.has(p.n) && !(skip && mild(p)) && p.w.every((x, k) => w[i + k] === x)) { const end = i + p.w.length; if (!b || end > b.end || (end === b.end && (p.w.length > b.p.w.length || (p.w.length === b.p.w.length && p.main && !b.p.main)))) b = { p, i, end }; } return b; };
+  for (const part of parts) {
+    const w = norm(part).split(' ').filter(Boolean); if (!w.length) continue; let b = last(w);
+    if (b ? parts.length > 1 && w.every(x => own.has(x)) : w.every(plain)) continue; if (b && mild(b.p) && b.i > 0) b = last(w, true) || b; // "Whole Milk Yogurt Vanilla" is yogurt
+    const raw = b && dept.get(b.p.id) === 'Produce', ok = b && w.slice(b.end).every(raw ? x => FRESH.has(x) || small(x) : soft) && (!raw || w.slice(0, b.i).every(fresh));
+    if (!found.length && !ok) return null; if (ok && (!found.length || (!raw && !mild(b.p)) || dept.get(found[0]) === 'Produce')) found.push(b.p.id);
+  }
+  // "Kale, garlic & cheese ravioli" or "almonds, cashews, pecans" name several things, so it is not simply the first.
+  return found.length && found.every(id => id === found[0]) ? found[0] : null;
+}
