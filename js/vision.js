@@ -60,18 +60,19 @@ function taughtLooks() {
   });
 }
 // Catalog scores, then package photos from the web, then what you taught, then words on the label, then a nudge for the list.
-// words: what the label says, from matchWords.
+// words: what the label says, from matchWords. trust is how often a product that names this item really is that item, counted
+// over 30,000 US product names: "salt" on a label rarely means salt.
 // web: package patterns gathered from Open Food Facts, weaker than anything you taught yourself.
 export function classify(e, wanted = new Set(), words = null, web = webLooks, o = null) {
   taughtCache ||= taughtLooks();
   const { z, nothing } = catalog(e), base = head.scale * head.unknown, seen = first(z);
-  if (web) { const g = o?.g ?? head.webGain, k = o?.k ?? head.webFall; for (const [id, looks] of web) if (looks.length && z.has(id)) z.set(id, z.get(id) + g * Math.exp(-k * (1 - closest(e, looks)))); }
+  if (web && (o?.g ?? head.webGain)) { const g = o?.g ?? head.webGain, k = o?.k ?? head.webFall; for (const [id, looks] of web) if (looks.length && z.has(id)) z.set(id, z.get(id) + g * Math.exp(-k * (1 - closest(e, looks)))); }
   const lead = Math.max(...z.values());
   for (const [id, looks, took] of taughtCache) {
     const from = Math.max(base, lead - head.taughtLag - (took.has(seen) ? 0 : head.taughtOther));
     z.set(id, Math.max(z.get(id) ?? -1e9, from + head.taughtGain * Math.exp(-head.taughtFall * (1 - closest(e, looks)))));
   }
-  for (const [id, k] of words || []) z.set(id, Math.max(z.get(id) ?? base, base, lead - head.wordGain) + head.wordGain * k);
+  for (const [id, k] of words || []) z.set(id, Math.max(z.get(id) ?? base, base, lead - head.wordLag) + head.wordGain * k * (head.trust?.[id] ?? 1));
   for (const id of wanted) if (z.has(id)) z.set(id, z.get(id) + head.listNudge);
   const r = [...z].sort((a, b) => b[1] - a[1]), top = Math.max(r[0][1], nothing);
   let sum = Math.exp(nothing - top); for (const [, v] of r) sum += Math.exp(v - top);
@@ -81,6 +82,7 @@ export function classify(e, wanted = new Set(), words = null, web = webLooks, o 
 let webLooks = null;
 // Ready-made patterns from data/, or the ones this device gathered itself. Only valid for the model they were made with.
 export async function loadWeb() {
+  if (!head.webGain) return 0; // the rows in head.bin already learned from these photos, and matching them one by one added under a point
   const unit = a => { let n = 0; for (const v of a) n += v * v; n = Math.sqrt(n) || 1; return Float32Array.from(a, v => v / n); }, by = new Map(), put = (id, a) => by.has(id) ? by.get(id).push(unit(a)) : by.set(id, [unit(a)]);
   try { const m = await (await fetch(url('data/packages.json'))).json(); if (m.model === head.version) { const b = new Int8Array(await (await fetch(url('data/packages.bin'))).arrayBuffer()); m.ids.forEach((id, i) => put(id, b.subarray(i * 512, i * 512 + 512))); } } catch {}
   if (!by.size) try { for (const [id, l] of await webLooksHere()) if (l.v === head.version) for (const x of l.looks) put(id, x.e); } catch {}
