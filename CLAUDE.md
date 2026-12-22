@@ -22,7 +22,7 @@ An item counts as placed only if it left the hand and the taught cart was in vie
 
 ## Measured accuracy (photos kept out of training, model version 3 with 1,264 rows, December 22, 2026)
 Chances are out of all 700 catalog items, one look, nothing on the list unless it says so. "Top 3" is what the Not it button cycles through.
-- **US packages, the number that matters most for Whole Foods** (1,684 photos from Open Food Facts, half of which were never used to pick a setting): 49% right by looks alone, 69% with the words on the label, 79% in the top 3. When it is sure enough to answer (74% of the time) it is right 87% of the time.
+- **US packages, the number that matters most for Whole Foods** (1,684 photos from Open Food Facts that were not used for training or for picking settings, except the list push): 49% right by looks alone, 69% with the words on the label, 79% in the top 3. When it is sure enough to answer (74% of the time) it is right 87% of the time.
 - With a 15-item list that includes the item: right and sure 76% of the time for US packages, 91% for held produce. It wrongly claims a listed item in about 1 look in 75 when the item in hand is not on the list. The test lists were random, so a list full of look-alikes will do worse.
 - Held produce: 83% right, 95% in the top 3. Only 105 photos, so treat it as rough.
 - Loose produce on shelves: 92%, 99% in the top 3.
