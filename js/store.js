@@ -2,7 +2,7 @@
 // Taught looks are kept in IndexedDB (js/db.js); everything else in localStorage.
 import { allLooks, putLooks } from './db.js';
 const KEY = 'grocery-glasses-v1';
-const blank = () => ({ list: [], foods: [], taught: {}, cart: { yes: [], no: [] }, products: {}, settings: { speak: true, requireHand: true, barcodes: true, cartBar: 0.8 } });
+const blank = () => ({ list: [], foods: [], taught: {}, cart: { yes: [], no: [] }, products: {}, settings: { speak: true, requireHand: true, barcodes: true, words: true, cartBar: 0.8 } });
 let s = blank();
 try { const raw = JSON.parse(localStorage.getItem(KEY)); if (raw) s = { ...s, ...raw, settings: { ...s.settings, ...raw.settings } }; } catch {}
 export const store = s;

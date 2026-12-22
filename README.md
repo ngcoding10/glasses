@@ -5,7 +5,7 @@ Hold up a food to see its name and nutrition label. Put it in the cart and it co
 ## Put it online
 1. Open this folder in Claude Code and ask it to push it to a new GitHub repository. The GitHub website won't take it by upload, because the recognition model is over its 25 MB limit for that.
 2. Settings, Pages, deploy from the main branch.
-3. Open the address in Safari on your iPhone, tap Start camera, allow the camera. The first load is about 65 MB, so do it on Wi-Fi. After that it works offline, except barcode lookups for new products.
+3. Open the address in Safari on your iPhone, tap Start camera, allow the camera. The first load is about 80 MB, so do it on Wi-Fi. After that it works offline, except barcode lookups for new products.
 4. Share, Add to Home Screen.
 
 ## Teaching at the store
@@ -27,6 +27,7 @@ If it gets a name wrong, tap Not it until the right one shows, then In the cart.
 
 ## Where things come from
 - Nutrition: USDA National Nutrient Database, Standard Reference 28 (public domain).
-- Packaged products: Open Food Facts (Open Database License).
-- Recognition: TinyCLIP ViT-40M/32 by Microsoft (MIT), fine-tuned on the Grocery Store Dataset by Marcus Klasson (MIT).
-- ONNX Runtime Web (MIT), zxing-wasm (MIT).
+- Packaged products and package photos: Open Food Facts (database under the Open Database License, photos under CC BY-SA).
+- Recognition: TinyCLIP ViT-40M/32 by Microsoft (MIT), fine-tuned on the Grocery Store Dataset by Marcus Klasson (MIT), Freiburg Groceries, LVIS, Open Images and Fruits-360 (CC BY-SA). Those last four are fine for personal use. Check their terms before selling anything built on this model.
+- Label reading: PaddleOCR (Apache 2.0).
+- ONNX Runtime Web, zxing-wasm, hyparquet (MIT).

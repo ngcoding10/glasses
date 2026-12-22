@@ -17,7 +17,7 @@ export function perServing(f) { if (!f?.per100) return null; const o = {}; KEYS.
 export const calories = f => { const p = perServing(f); return p?.kcal == null ? null : R.kcal(p.kcal); };
 export function labelHtml(f) {
   const p = perServing(f);
-  if (!p) return `<div class="nf"><h3>${esc(f.name)}</h3><p class="nf-none">No nutrition saved for this one yet. Link a USDA entry from the Foods tab.</p></div>`;
+  if (!p) return `<div class="nf"><h3>${esc(f.name)}</h3><p class="nf-none">${f.nofood ? 'Not a food, so there is no nutrition label.' : f.pack ? 'No nutrition saved. Scan the barcode to get this product\'s own label.' : 'No nutrition saved for this one yet. Link a USDA entry from the Foods tab.'}</p></div>`;
   const row = (name, k, round, unit, cls = '') => { const v = p[k]; return `<tr class="${cls}"><th scope="row">${name} <span>${v == null ? 'not listed' : R[round](v) + unit}</span></th><td>${DV[k] && v != null ? pct(v / DV[k] * 100) + '%' : ''}</td></tr>`; };
   const vit = (name, k, unit, round = 'min') => p[k] == null ? '' : `<tr><th scope="row">${name} ${R[round](p[k])}${unit}</th><td>${vpct(p[k] / DV[k] * 100)}%</td></tr>`;
   return `<div class="nf"><h3>${esc(f.name)}</h3>
@@ -29,5 +29,5 @@ export function labelHtml(f) {
   ${row('<b>Total carbohydrate</b>', 'carb', 'g', 'g')}${row('Dietary fiber', 'fiber', 'g', 'g', 'in')}${row('Total sugars', 'sugar', 'g', 'g', 'in')}
   ${row('<b>Protein</b>', 'protein', 'g', 'g')}</tbody></table>
   <table class="nf-vit"><tbody>${vit('Vitamin D', 'vitD', 'mcg', 'small')}${vit('Calcium', 'calcium', 'mg')}${vit('Iron', 'iron', 'mg', 'small')}${vit('Potassium', 'potassium', 'mg')}${vit('Vitamin A', 'vitA', 'mcg')}${vit('Vitamin C', 'vitC', 'mg')}</tbody></table>
-  <p class="nf-src">${esc(f.usdaName ? `USDA SR28: ${f.usdaName}` : f.source || '')}</p></div>`;
+  <p class="nf-src">${esc(f.usdaName ? `USDA SR28: ${f.usdaName}${f.pack ? '. Typical values. Scan the barcode for this brand.' : ''}` : f.source || '')}</p></div>`;
 }

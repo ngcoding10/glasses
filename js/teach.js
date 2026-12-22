@@ -5,6 +5,9 @@ import * as F from './foods.js';
 import * as V from './vision.js';
 import { addPhotos, allPhotos, countPhotos, dropPhotos } from './db.js';
 import { zip } from './zip.js';
+import { Eyes } from './eyes.js';
+import { loadReader } from './read.js';
+import { refreshTaught, mergeFoods } from './migrate.js';
 
 const $ = id => document.getElementById(id), cam = $('cam'), LOOKS = 24, GAP = 160;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -22,6 +25,7 @@ async function start() {
     const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 720 }, height: { ideal: 1280 } } });
     cam.srcObject = s; await cam.play();
     await V.load(p => ok(`Getting ready ${Math.round(p * 100)}%. The first time takes a minute on Wi-Fi.`));
+    await refreshTaught(ok); loadReader().catch(() => {});
     on = true; $('rec').textContent = 'Record'; ok('Ready. Fill the square with the item, type its name, tap Record.'); guessLoop(); return true;
   } catch (e) {
     ok(e.name === 'NotAllowedError' ? 'The camera is blocked. In Settings, Safari, Camera, choose Allow, then reload.' : e.message || 'The camera did not start.'); return false;
@@ -30,12 +34,13 @@ async function start() {
 document.addEventListener('visibilitychange', () => { if (document.hidden && on) { cam.srcObject?.getTracks().forEach(t => t.stop()); on = false; stop = true; $('rec').textContent = 'Start'; $('guess').textContent = 'Paused. Tap Start.'; } });
 
 // Shows what it would call the item right now, so you only teach the ones it gets wrong.
+const eyes = new Eyes();
 async function guessLoop() {
   if (guessing) return; guessing = true;
   while (on) {
     if (!recording && cam.readyState >= 2) {
       try {
-        const r = V.classify(await V.embed(cam, V.middle(cam.videoWidth, cam.videoHeight))), b = r.best[0];
+        const r = await eyes.look(cam, cam.videoWidth, cam.videoHeight), b = r.best[0];
         $('guess').innerHTML = r.id ? `${esc(nameOf(r.id))} ${Math.round(b.p * 100)}%<small>${r.best.slice(1).map(x => `${esc(nameOf(x.id))} ${Math.round(x.p * 100)}%`).join(', ')}</small>` : `Not sure<small>${r.best.map(x => `${esc(nameOf(x.id))} ${Math.round(x.p * 100)}%`).join(', ')}</small>`;
       } catch (e) { console.error(e); }
     }
@@ -119,6 +124,7 @@ async function render() {
 
 await F.loadFoods();
 await loadTaught().catch(e => ok('Could not open saved teaching: ' + e.message));
+await mergeFoods().catch(e => console.error(e));
 photos = await countPhotos().catch(() => 0);
 render();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

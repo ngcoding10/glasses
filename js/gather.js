@@ -1,0 +1,114 @@
+// Studies package photos and collects Whole Foods products from Open Food Facts (Open Database License, photos CC BY-SA).
+// Uses their bulk copies, as they ask for anything this size: the product table on Hugging Face and the photo copy on AWS.
+// Keeps only recognition patterns and product facts, never the photos.
+import * as F from './foods.js';
+import * as V from './vision.js';
+import { typeOfName, matchWords } from './words.js';
+import { loadReader, readWords } from './read.js';
+import { getWeb, putWeb } from './db.js';
+import { zip } from './zip.js';
+import { parquetMetadataAsync, parquetReadObjects } from '../vendor/hyparquet/index.js';
+
+const TABLE = 'https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/food.parquet', PHOTOS = 'https://openfoodfacts-images.s3.eu-west-3.amazonaws.com/data/';
+const $ = id => document.getElementById(id), sleep = ms => new Promise(r => setTimeout(r, ms));
+const say = t => { $('msg').textContent = t; }, bar = v => { $('bar').value = v; };
+const LOOSE = new Set(['Produce', 'Household', 'Personal care', 'Supplements']);
+export const kinds = () => F.items.filter(i => !LOOSE.has(i.dept) && !i.nofood);
+const EACH = 48, SPARE = 8; // 8 more per kind are kept apart to measure with
+let running = false;
+
+// ---- the product table ----
+let direct = null, directAt = 0, size = 0;
+async function bytes(from, to) { // to is exclusive
+  for (let k = 0; ; k++) {
+    try {
+      const old = !direct || Date.now() - directAt > 15 * 60e3, r = await fetch(old ? TABLE : direct, { headers: { Range: `bytes=${from}-${to - 1}` } });
+      if (r.status !== 206) throw new Error('answer ' + r.status);
+      if (old) { direct = r.url; directAt = Date.now(); size = +(r.headers.get('content-range') || '').split('/')[1] || size; }
+      return await r.arrayBuffer();
+    } catch (e) { direct = null; if (k > 4) throw new Error(`The product table did not load (${e.message}). Press Start again to carry on.`); await sleep(2000 * 2 ** k); }
+  }
+}
+async function columns(meta, g, first, last, names) {
+  const c = g.columns.map(x => x.meta_data), a = c.find(x => x.path_in_schema[0] === first), b = c.findLast(x => x.path_in_schema[0] === last), at = x => Number(x.dictionary_page_offset || x.data_page_offset), from = at(a), to = at(b) + Number(b.total_compressed_size), block = await bytes(from, to);
+  return parquetReadObjects({ file: { byteLength: size, slice: (s, e) => block.slice(s - from, e - from) }, metadata: { ...meta, row_groups: [g], num_rows: g.num_rows }, columns: names });
+}
+const isWF = r => /whole[ -]?foods|(^|[ ,:])365\b/i.test(`${r.brands || ''},${r.stores || ''}`);
+const nameOf = r => { const n = r.product_name || []; return (n.find(x => x.lang === 'en') || n.find(x => x.lang === 'main') || {}).text?.replace(/\s+/g, ' ').trim(); };
+const frontOf = r => { const f = r.images || [], i = f.find(x => x.key === 'front_en') || f.find(x => /^front/.test(x.key)); return i?.imgid ? Number(i.imgid) : 0; };
+function facts(r, name, type) {
+  const by = Object.fromEntries((r.nutriments || []).map(n => [n.name, n['100g']])), g = (k, m = 1) => typeof by[k] === 'number' ? +(by[k] * m).toFixed(2) : null;
+  const per100 = [g('energy-kcal'), g('fat'), g('saturated-fat'), g('trans-fat'), g('cholesterol', 1e3), g('sodium', 1e3), g('carbohydrates'), g('fiber'), g('sugars'), g('proteins'), g('vitamin-d', 1e6), g('calcium', 1e3), g('iron', 1e3), g('potassium', 1e3), g('vitamin-a', 1e6), g('vitamin-c', 1e3)];
+  const grams = +r.serving_quantity || 100;
+  return { id: 'upc-' + r.code, barcode: r.code, name, brand: (r.brands || '').split(',')[0].trim(), kind: type || undefined, serving: r.serving_size || `${grams} g`, grams, per100: per100[0] == null && per100[1] == null ? undefined : per100, source: 'Open Food Facts' };
+}
+// One pass over the table: every US product gets a kind from its name. Keeps the best-known ones with a photo, and every Whole Foods one.
+async function scan() {
+  const s = await getWeb('scan') || { done: [], pick: {}, products: {}, us: 0, named: 0 }; if (s.complete) return s;
+  await bytes(0, 4); const meta = await parquetMetadataAsync({ byteLength: size, slice: (a, b = size) => bytes(a, b) }), groups = meta.row_groups, done = new Set(s.done), want = new Set(kinds().map(k => k.id)); let next = 0, failed = null, saved = Date.now();
+  const one = async i => {
+    const g = groups[i], A = await columns(meta, g, 'brands', 'countries_tags', ['brands', 'code', 'countries_tags']); if (!A.some(r => r.countries_tags?.includes('en:united-states'))) return;
+    const B = await columns(meta, g, 'popularity_key', 'stores', ['popularity_key', 'product_name', 'scans_n', 'serving_quantity', 'serving_size', 'stores']), rows = [];
+    A.forEach((r, k) => { if (!r.countries_tags?.includes('en:united-states') || !r.code) return; s.us++; const o = { ...r, ...B[k] }, name = nameOf(o); if (!name) return; const type = typeOfName(name, F.items), wf = isWF(o); if (type) s.named++; if (wf || want.has(type)) rows.push([k, o, name, type, wf]); });
+    if (!rows.length) return; const C = await columns(meta, g, 'images', 'images', ['images']), D = rows.some(r => r[4]) ? await columns(meta, g, 'nutriments', 'nutriments', ['nutriments']) : null;
+    for (const [k, o, name, type, wf] of rows) {
+      const img = frontOf(C[k]); if (wf) s.products[o.code] = { ...facts({ ...o, ...D[k] }, name, type), img: img || undefined };
+      if (!img || !want.has(type)) continue; const l = s.pick[type] ||= []; l.push([o.code, img, (Number(o.scans_n) || 0) + (wf ? 1e6 : 0), (o.brands || '').split(',')[0].trim().toLowerCase(), name]);
+      if (l.length > 600) { l.sort((a, b) => b[2] - a[2]); l.length = 300; }
+    }
+  };
+  await Promise.all(Array.from({ length: 10 }, async () => { while (running && !failed && next < groups.length) { const i = next++; if (done.has(i)) continue; try { await one(i); done.add(i); } catch (e) { failed = e; }
+    if (done.size % 20 === 0) { say(`Reading the product table: ${Math.round(100 * done.size / groups.length)}%. ${s.us.toLocaleString()} US products, ${Object.keys(s.products).length.toLocaleString()} from Whole Foods.`); bar(.35 * done.size / groups.length); }
+    if (Date.now() - saved > 60e3) { saved = Date.now(); s.done = [...done]; await putWeb('scan', structuredClone(s)); } } }));
+  s.done = [...done]; if (failed || !running) { await putWeb('scan', s); if (failed) throw failed; return s; }
+  // The best-known products first, at most four from one brand, so a kind is not learned from a single design.
+  for (const [id, l] of Object.entries(s.pick)) { l.sort((a, b) => b[2] - a[2]); const n = {}, a = [], b = []; for (const x of l) ((n[x[3]] = (n[x[3]] || 0) + 1) <= 4 ? a : b).push(x); s.pick[id] = [...a, ...b].slice(0, (EACH + SPARE) * 1.5); }
+  s.done = []; s.complete = Date.now(); await putWeb('scan', s); return s;
+}
+
+// ---- the photos ----
+const draw = n => { const c = document.createElement('canvas'); c.width = c.height = n; return [c, c.getContext('2d', { willReadFrequently: true })]; }, [cv, cx] = draw(256), [big, bx] = draw(480);
+// Shows the whole package inside a square, over a blurred copy of itself, the way a held package sits in the camera view.
+function place(x, n, b) { const w = b.width, h = b.height, c = n / Math.min(w, h), k = n * .92 / Math.max(w, h); x.filter = `blur(${n / 21}px)`; x.drawImage(b, (n - w * c) / 2, (n - h * c) / 2, w * c, h * c); x.filter = 'none'; x.drawImage(b, (n - w * k) / 2, (n - h * k) / 2, w * k, h * k); }
+const folder = code => { const c = code.padStart(13, '0'); return `${c.slice(0, 3)}/${c.slice(3, 6)}/${c.slice(6, 9)}/${c.slice(9)}`; };
+async function fetchPhoto([code, img]) { try { const r = await fetch(`${PHOTOS}${folder(code)}/${img}.400.jpg`); if (!r.ok) return null; const b = await createImageBitmap(await r.blob()); return Math.min(b.width, b.height) < 90 ? null : b; } catch { return null; } }
+async function pattern(b) { place(cx, 256, b); const e = await V.embed(cv, { x: 0, y: 0, s: 256 }); let m = 0; for (const v of e) m = Math.max(m, Math.abs(v)); return Int8Array.from(e, v => Math.round(v / m * 127)); }
+async function words(b) { place(bx, 480, b); return [...matchWords(await readWords(big, { x: 0, y: 0, s: 480 }), F.items)].map(([id, k]) => [id, +k.toFixed(2)]); }
+
+export async function gather() {
+  running = true; const s = await scan(); if (!running) return s;
+  await V.load(p => say(`Loading the recognizer ${Math.round(p * 100)}%`)); await loadReader().catch(() => {}); const v = V.modelVersion(), list = kinds().filter(k => s.pick[k.id]?.length); let n = 0, total = 0;
+  let ahead = null; const batch = l => Promise.all(l.map(async p => [p, await fetchPhoto(p)]));
+  for (const it of list) { n++; const had = await getWeb('look:' + it.id); if (had?.v === v) { total += had.looks.length; continue; } if (!running) break;
+    const looks = [], test = [], l = s.pick[it.id]; ahead = batch(l.slice(0, 8));
+    for (let i = 0; i < l.length && looks.length + test.length < EACH + SPARE; i += 8) { const got = await ahead; ahead = i + 8 < l.length && looks.length + test.length + 8 < EACH + SPARE + 8 ? batch(l.slice(i + 8, i + 16)) : Promise.resolve([]);
+      for (const [p, b] of got) { if (!b) continue; const e = await pattern(b); if (l.length >= 14 && (looks.length + test.length) % 7 === 6 && test.length < SPARE) test.push({ e, c: p[0], w: await words(b).catch(() => []) }); else if (looks.length < EACH) looks.push({ e, c: p[0] }); b.close(); }
+      say(`${it.name}: ${looks.length} photos. ${list.length - n} kinds to go, ${total + looks.length} photos studied.`); }
+    await putWeb('look:' + it.id, { v, looks, test }); total += looks.length; bar(.35 + .65 * n / list.length);
+  }
+  await V.loadWeb(); V.forget(); const done = running; running = false; if (done) say(`Done. ${list.length} kinds of package, ${total} photos studied, ${Object.keys(s.products).length} Whole Foods products.`); return s;
+}
+export async function gathered() { const out = {}, v = V.modelVersion(); for (const k of kinds()) { const l = await getWeb('look:' + k.id); if (l && (!v || l.v === v)) out[k.id] = l; } return out; }
+
+// ---- how well it works ----
+const unit = a => { const o = Float32Array.from(a); let n = 0; for (const x of o) n += x * x; n = Math.sqrt(n); return o.map(x => x / n); };
+export async function measure() {
+  await V.load(); const s = await gathered(); if (!Object.keys(s).length) return null;
+  const web = Object.entries(s).map(([id, l]) => [id, l.looks.map(x => unit(x.e))]), t = Object.entries(s).flatMap(([id, l]) => l.test.map(x => [id, unit(x.e), new Map(x.w)])), rows = [];
+  let hold = []; try { const m = await (await fetch('tests/photos.json')).json(), b = new Int8Array(await (await fetch('tests/photos.bin')).arrayBuffer()); hold = m.map((ids, i) => [ids, unit(b.slice(i * 512, i * 512 + 512))]).slice(0, 105); } catch {}
+  const run = (set, w, o, read) => { let a = 0, b = 0, c = 0; for (const [id, e, k] of set) { const r = V.classify(e, new Set(), read ? k : null, w, o), ok = x => x === id || Array.isArray(id) && id.includes(x); a += ok(r.best[0].id); b += r.best.some(x => ok(x.id)); c += r.id != null && !ok(r.id); } return [a, b, c].map(x => +(100 * x / set.length).toFixed(1)); };
+  const row = async (name, w, o, read) => { rows.push([name, ...run(t, w, o, read), ...run(hold, w, o)]); await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); };
+  await row('Shape and color only', null, null, false); await row('Plus words on the label', null, null, true);
+  for (const g of [6, 10, 14]) for (const k of [10, 18]) { await row(`Web photos ${g}/${k}`, web, { g, k }, false); await row(`Web photos ${g}/${k} plus words`, web, { g, k }, true); }
+  return { packages: t.length, produce: hold.length, rows };
+}
+export async function files() {
+  const s = await gathered(), sc = await getWeb('scan'), pack = f => { const ids = [], codes = [], parts = []; for (const [id, l] of Object.entries(s)) for (const x of l[f]) { ids.push(id); codes.push(x.c); parts.push(x.e); } return [ids, codes, new Blob(parts)]; }, [ids, codes, bin] = pack('looks'), [ti, tc, tb] = pack('test');
+  return [{ name: 'packages.json', data: JSON.stringify({ model: V.modelVersion(), ids, codes }) }, { name: 'packages.bin', data: bin }, { name: 'tests.json', data: JSON.stringify({ ids: ti, codes: tc, words: Object.values(s).flatMap(l => l.test.map(x => x.w)) }) }, { name: 'tests.bin', data: tb }, { name: 'products.json', data: JSON.stringify(Object.values(sc?.products || {})) }, { name: 'picks.json', data: JSON.stringify(sc?.pick || {}) }];
+}
+$('go').onclick = async () => { $('go').disabled = true; try { await gather(); } catch (e) { say(e.message); } running = false; $('go').disabled = false; };
+$('check').onclick = async () => { say('Measuring.'); const m = await measure(); if (!m) { say('Nothing gathered yet.'); return; } say(`${m.packages} package photos it has not studied, and ${m.produce} held produce photos.`); $('out').innerHTML = `<table><tr><th>Method</th><th>Package right</th><th>In top 3</th><th>Wrong answers</th><th>Produce right</th><th>In top 3</th><th>Wrong answers</th></tr>${m.rows.map(r => `<tr>${r.map((c, i) => `<td>${c}${i ? '%' : ''}</td>`).join('')}</tr>`).join('')}</table>`; };
+$('save').onclick = async () => { const f = new File([await zip(await files())], 'package-data.zip', { type: 'application/zip' }); if (navigator.canShare?.({ files: [f] }) && /iPhone|iPad/.test(navigator.userAgent)) return navigator.share({ files: [f] }).catch(() => {}); const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); };
+await F.loadFoods(); window.gatherTools = { gather, measure, files, gathered, getWeb, stop: () => { running = false; } };
+const had = Object.keys(await gathered().catch(() => ({}))).length; say(had ? `So far: ${had} of ${kinds().length} kinds of package.` : `${kinds().length} kinds of package to look up.`);
+document.documentElement.dataset.ready = '1';

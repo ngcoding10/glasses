@@ -2,6 +2,9 @@ import { store, save, onChange, pack, exportAll, importAll, setTaught, loadTaugh
 import * as F from './foods.js';
 import { labelHtml, calories, esc } from './label.js';
 import * as V from './vision.js';
+import { Eyes } from './eyes.js';
+import { loadReader } from './read.js';
+import { refreshTaught, mergeFoods } from './migrate.js';
 import { Tracker } from './tracker.js';
 
 const $ = id => document.getElementById(id), cam = $('cam'), S = store.settings;
@@ -39,13 +42,13 @@ function card(html, cls = '') { if (html + cls === cardNow) return; cardNow = ht
 function draw() {
   const open = store.list.filter(l => !l.done), all = store.list.filter(l => !l.extra), got = all.filter(l => l.done).length;
   $('next').innerHTML = !all.length ? '<strong>No list yet</strong>' : open.length ? `<strong>Next: ${esc(open[0].text)}</strong><span>${got} of ${all.length}</span>` : `<strong>That's everything</strong><span>${got} of ${all.length}</span>`;
-  const f = ui.id && F.byId(ui.id), cal = f && calories(f), facts = f && `<p class="sub dim">${cal == null ? 'No nutrition saved yet' : `${cal} calories, ${esc(f.serving)}`}</p>`;
+  const f = ui.id && F.byId(ui.id), cal = f && calories(f), facts = f && !f.nofood && `<p class="sub dim">${cal == null ? 'No nutrition saved yet' : `${cal} calories, ${esc(f.serving)}`}</p>`;
   const listKey = glasses ? [['List', () => listPanel()]] : [];
   const nutrition = ['Nutrition', () => labelPanel(f)];
   if (ui.mode === 'start') { card(`<p class="sub">${ui.note ? esc(ui.note) : 'Hold up a food. The camera picture stays on this device.'}</p>`); keys([['Start camera', start, 1], ...listKey]); }
   else if (ui.mode === 'loading') { card(`<p class="sub">Getting ready ${Math.round((ui.p || 0) * 100)}%</p>`); keys(listKey); }
   else if (ui.mode === 'look') { card(`<p class="sub dim">${S.requireHand ? 'Hold something up' : 'Point at something'}</p>`); keys(listKey); }
-  else if (ui.mode === 'held') { const l = F.lineFor(f); card(tagHtml(f.name) + facts + `<p class="sub">${l ? (V.cartTaught() ? 'On your list. Drop it in the cart.' : 'On your list.') : 'Not on your list.'}</p>`); keys([['In the cart', () => { track.settle(); place(ui.id); }, 1], nutrition, ...(ui.id.startsWith('upc-') ? [] : [['Not it', notIt]])]); }
+  else if (ui.mode === 'held') { const l = F.lineFor(f); card(tagHtml(f.name) + (facts || '') + `<p class="sub">${l ? (V.cartTaught() ? 'On your list. Drop it in the cart.' : 'On your list.') : 'Not on your list.'}</p>`); keys([['In the cart', () => { track.settle(); place(ui.id); }, 1], nutrition, ...(ui.id.startsWith('upc-') ? [] : [['Not it', notIt]])]); }
   else if (ui.mode === 'ask') { card(tagHtml(f.name) + '<p class="sub">Did it go in the cart?</p>'); keys([['Yes', () => { track.settle(); place(ui.id); }, 1], ['No', () => { track.settle(); set({ mode: 'look' }); }], nutrition]); }
   else if (ui.mode === 'done') { card(tagHtml(f.name) + `<p class="sub">${ui.listed ? esc(doneLine(f.name)) + '.' : 'In the cart. It wasn\'t on your list.'}</p>`, 'done'); keys([['Undo', undo], nutrition]); }
 }
@@ -85,6 +88,7 @@ function stopAll(note) { running = false; stream?.getTracks().forEach(t => t.sto
 async function ready() { // iPhones only allow speech that starts from a tap, so warm it up here.
   if (S.speak && 'speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
   set({ mode: 'loading', p: 0 }); await openCamera(); await V.load(p => ui.mode === 'loading' && set({ mode: 'loading', p }));
+  await refreshTaught(); if (S.words) loadReader().catch(() => {});
 }
 async function start() {
   if (busy) return; busy = true;
@@ -101,16 +105,19 @@ async function loop() {
     await sleep(Math.max(20, 220 - (performance.now() - t0)));
   }
 }
+const eyes = new Eyes(); let wasHeld = false;
 async function look(n, t) {
   const w = cam.videoWidth, h = cam.videoHeight; let id = null, code = null, seen = null;
   if (S.barcodes && n % 3 === 1) code = await V.barcode(cam, w, h).catch(() => null);
   if (code) { const f = await F.product(code).catch(() => null); if (f) lastCode = { id: f.id, t }; }
-  const fresh = lastCode.id && t - lastCode.t < 2500, e = await V.embed(cam, V.middle(w, h)), held = V.heldScore(e);
-  if (fresh) id = lastCode.id; else { seen = V.classify(e, new Set(store.list.filter(l => !l.done && l.food).map(l => l.food))); id = seen.id; if (swap && id === swap.from) id = swap.to; if (id && held > 0 && !swap) { guesses = seen.best.map(b => b.id); lastLook = e.slice(); } }
+  const fresh = lastCode.id && t - lastCode.t < 2500;
+  seen = await eyes.look(cam, w, h, { t, read: S.words && !fresh && (wasHeld || !S.requireHand), wanted: new Set(store.list.filter(l => !l.done && l.food).map(l => l.food)) });
+  const { e, held } = seen; wasHeld = held > 0;
+  if (fresh) id = lastCode.id; else { id = seen.id; if (swap && id === swap.from) id = swap.to; if (id && held > 0 && !swap) { guesses = seen.best.map(b => b.id); lastLook = e.slice(); } }
   // A barcode fills the frame and hides the hand, so reading one counts as holding it.
   const inHand = held > 0 || t - lastCode.t < 1500, cart = V.cartTaught() ? V.looksLikeCart(e) : null;
   if (!running) return;
-  if (S.think) { $('think').hidden = false; $('think').textContent = `in hand ${inHand ? 'yes' : 'no'}  cart ${cart ? cart.yes.toFixed(2) + (cart.is ? ' yes' : ' no') : '-'}  ${Math.round(performance.now() - t)} ms\n` + (seen ? seen.best.map(b => `${F.byId(b.id)?.name ?? b.id} ${(b.p * 100).toFixed(0)}%`).join('\n') : 'barcode'); } else $('think').hidden = true;
+  if (S.think) { $('think').hidden = false; $('think').textContent = `in hand ${inHand ? 'yes' : 'no'}  cart ${cart ? cart.yes.toFixed(2) + (cart.is ? ' yes' : ' no') : '-'}  ${Math.round(performance.now() - t)} ms\n` + (seen ? seen.best.map(b => `${F.byId(b.id)?.name ?? b.id} ${(b.p * 100).toFixed(0)}%`).join('\n') + (eyes.lines.length ? '\nreads: ' + eyes.lines.map(l => l.text).join(', ').slice(0, 90) : '') : 'barcode'); } else $('think').hidden = true;
   for (const e of track.push({ t, id, hand: inHand, cart: cart?.is })) {
     if (e.type === 'held') { set({ mode: 'held', id: e.id }); say(F.byId(e.id).name); }
     if (e.type === 'placed') place(e.id);
@@ -178,6 +185,7 @@ onChange(() => { render(); draw(); });
 draw();
 await F.loadFoods();
 await loadTaught().catch(e => console.error(e));
+await mergeFoods().catch(e => console.error(e));
 // taught.json in the data folder carries what you taught on the phone over to the glasses.
 try { const r = await fetch('data/taught.json'); if (r.ok) { const t = await r.text(); const mark = t.length + ':' + t.slice(-40); if (store.seeded !== mark && t.trim() !== '{}') { await importAll(t); store.seeded = mark; save(); } } } catch {}
 const m = location.hash.match(/^#list=(.*)/); if (m) { const have = new Set(store.list.filter(l => !l.done).map(l => l.text.toLowerCase())); addLines(decodeURIComponent(m[1]).split(',').filter(t => !have.has(t.trim().toLowerCase())).join(',')); history.replaceState(null, '', location.pathname + location.search); }

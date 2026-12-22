@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gather package data</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+body { margin:0; background:#f3f6f2; color:#132019; font:17px/1.45 -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+main { max-width:760px; margin:auto; padding:24px 18px 60px; }
+h1 { font-size:30px; line-height:1.15; margin:0 0 10px; } p { margin:0 0 14px; }
+button { font:inherit; font-weight:700; border:0; border-radius:12px; background:#17693a; color:#fff; min-height:50px; padding:0 20px; margin:0 8px 8px 0; cursor:pointer; } button.q { background:#dfe7df; color:#132019; } button:disabled { opacity:.45; }
+progress { width:100%; height:12px; accent-color:#17693a; } #msg { min-height:3em; }
+table { border-collapse:collapse; width:100%; font-size:15px; } td,th { text-align:left; padding:6px 8px; border-bottom:1px solid #d3dbd3; } td+td,th+th { text-align:right; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body><main>
+<h1>Gather package data</h1>
+<p>Reads the whole Open Food Facts product table, keeps every Whole Foods and 365 product it finds with its nutrition, then studies up to 48 real package photos of each kind of item. Photos are looked at and thrown away. It downloads about 1.5 GB and takes around an hour, so do this on a computer on Wi-Fi and keep the page open. If it stops, press Start and it picks up where it left off.</p>
+<p><button id="go">Start</button><button id="check" class="q">Measure</button><button id="save" class="q">Save as files</button></p>
+<progress id="bar" max="1" value="0"></progress>
+<p id="msg" role="status"></p>
+<div id="out"></div>
+</main><script type="module" src="js/gather.js"></script></body>
+</html>
