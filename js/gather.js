@@ -14,7 +14,7 @@ const $ = id => document.getElementById(id), sleep = ms => new Promise(r => setT
 const say = t => { $('msg').textContent = t; }, bar = v => { $('bar').value = v; };
 const LOOSE = new Set(['Produce', 'Household', 'Personal care', 'Supplements']);
 export const kinds = () => F.items.filter(i => !LOOSE.has(i.dept) && !i.nofood);
-const EACH = 48, SPARE = 8, RULE = 2; // raise RULE when names are sorted into kinds differently, so the table is read again
+const EACH = 48, SPARE = 8, RULE = 3; // raise RULE when names are sorted into kinds differently, so the table is read again
 // 8 more per kind are kept apart to measure with
 let running = false;
 

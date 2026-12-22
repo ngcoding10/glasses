@@ -21,7 +21,7 @@ Web app for Meta Ray-Ban Display glasses, developed on an iPhone first. Hold up 
 An item counts as placed only if it left the hand and the taught cart was in view around then. With no cart in view the app asks. Never make it cross off on a guess: putting a mango back on the shelf looks the same otherwise.
 
 ## Measured accuracy (photos kept out of training, model version 3, December 22, 2026)
-Chances are out of all 545 catalog items. "Top 3" is what the Not it button cycles through.
+Chances are out of all 700 catalog items. "Top 3" is what the Not it button cycles through.
 - Held produce, one look: 84% right, 96% in the top 3. Only 105 photos, so treat it as rough. The old 127-item catalog scored 86%, but it had far fewer ways to be wrong.
 - Loose produce on shelves: 92%, 99% in the top 3 (1,704 photos).
 - Packages: 93%, 98% in the top 3 (711 photos). German packages from one collection, so expect less on US shelves.
@@ -34,7 +34,7 @@ Chances are out of all 545 catalog items. "Top 3" is what the Not it button cycl
 - The cart check has only been tested on a drawn cart. Nothing here has been tested in a real store.
 
 ## Data
-- `data/items.json`: the catalog. 545 kinds of item covering the Whole Foods aisles, 398 with USDA SR28 numbers per 100 g in the order of `KEYS` in `foods.js`. `pack` marks things sold in packages, where brands differ and the barcode has the real label. `nofood` has no nutrition.
+- `data/items.json`: the catalog. 700 kinds of item covering the Whole Foods aisles, 458 with USDA SR28 numbers per 100 g in the order of `KEYS` in `foods.js`. `pack` marks things sold in packages, where brands differ and the barcode has the real label. `nofood` has no nutrition.
 - `gather.html` / `js/gather.js`: reads the full Open Food Facts product table (Hugging Face, parquet, range requests) and studies US package photos from their AWS copy. Never point it at the live Open Food Facts servers: they allow 10 searches a minute and ask bulk users to use these copies. Its zip holds `packages.*` (patterns), `tests.*` (kept apart for measuring) and `products.json` (Whole Foods and 365 products).
 - `tests/photos.*`: patterns of 105 held produce and 200 package test photos, made with model version 3. Remake them with the model.
 - `data/usda-all.json`: all 8,789 SR28 foods for search.
