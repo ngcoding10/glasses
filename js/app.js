@@ -183,7 +183,7 @@ $('export').onclick = () => { const a = document.createElement('a'); a.href = UR
 /* ---------- Start up ---------- */
 onChange(() => { render(); draw(); });
 draw();
-await F.loadFoods();
+await Promise.all([F.loadFoods(), F.loadShelf()]);
 await loadTaught().catch(e => console.error(e));
 await mergeFoods().catch(e => console.error(e));
 // taught.json in the data folder carries what you taught on the phone over to the glasses.

@@ -8,7 +8,7 @@ export async function loadFoods() { items = await (await fetch('data/items.json'
 // Whole Foods and 365 products with their own labels, gathered by gather.html. Works with no signal.
 let shelf = new Map();
 const bare = code => String(code).replace(/^0+/, ''); // the same barcode is written with 12 or 13 digits
-export async function loadShelf() { try { const r = await fetch('data/products.json'); if (r.ok) shelf = new Map((await r.json()).map(p => [bare(p.barcode), p])); } catch {} return shelf.size; }
+export async function loadShelf() { try { const r = await fetch('data/products.json'); if (r.ok) shelf = new Map((await r.json()).map(p => [bare(p.barcode), { ...p, id: 'upc-' + p.barcode, brand: p.brand || '', source: 'Open Food Facts' }])); } catch {} return shelf.size; }
 export const searchShelf = (q, n = 8) => { const w = norm(q).split(' ').filter(Boolean); if (!w.length) return []; const out = []; for (const p of shelf.values()) { const t = ` ${norm(`${p.brand} ${p.name}`)} `; if (w.every(x => t.includes(` ${x}`))) out.push([t.length, p]); } return out.sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]); };
 export const all = () => [...items, ...store.foods];
 export const byId = id => items.find(i => i.id === id) || store.foods.find(i => i.id === id) || store.products[id] || (id?.startsWith?.('upc-') && shelf.get(bare(id.slice(4)))) || null;

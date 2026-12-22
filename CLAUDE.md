@@ -35,6 +35,7 @@ Chances are out of all 700 catalog items. "Top 3" is what the Not it button cycl
 
 ## Data
 - `data/items.json`: the catalog. 700 kinds of item covering the Whole Foods aisles, 458 with USDA SR28 numbers per 100 g in the order of `KEYS` in `foods.js`. `pack` marks things sold in packages, where brands differ and the barcode has the real label. `nofood` has no nutrition.
+- `data/products.json`: 6,170 Whole Foods and 365 products from Open Food Facts, 5,612 with their own label. Barcodes and the Foods search use it with no signal. Shoppers entered this data, so it has gaps and discontinued items, and it is not an official Whole Foods list (none is public). Nutrition that cannot be right was removed. `kind` comes from `kindOf` in `js/words.js` and lets a scanned product cross off a plain line like "cashews".
 - `gather.html` / `js/gather.js`: reads the full Open Food Facts product table (Hugging Face, parquet, range requests) and studies US package photos from their AWS copy. Never point it at the live Open Food Facts servers: they allow 10 searches a minute and ask bulk users to use these copies. Its zip holds `packages.*` (patterns), `tests.*` (kept apart for measuring) and `products.json` (Whole Foods and 365 products).
 - `tests/photos.*`: patterns of 105 held produce and 200 package test photos, made with model version 3. Remake them with the model.
 - `data/usda-all.json`: all 8,789 SR28 foods for search.
