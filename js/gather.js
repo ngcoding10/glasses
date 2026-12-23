@@ -131,12 +131,11 @@ const unit = a => { const o = Float32Array.from(a); let n = 0; for (const x of o
 export async function measure() {
   await V.load(); const s = await gathered(); if (!Object.keys(s).length) return null;
   await loadWords(); const read = {}; for (const id of Object.keys(s)) read[id] = await getWeb('text:' + id) || {};
-  const web = Object.entries(s).map(([id, l]) => [id, l.looks.map(x => unit(x.e))]), t = Object.entries(s).flatMap(([id, l]) => l.test.map(x => { const w = (read[id][x.c] || []).map(([text, size, sure]) => ({ text, size, sure })); return [id, unit(x.e), w.length ? says(wordsIn(w)) : null]; })), rows = [];
+  const t = Object.entries(s).flatMap(([id, l]) => l.test.map(x => { const w = (read[id][x.c] || []).map(([text, size, sure]) => ({ text, size, sure })); return [id, unit(x.e), w.length ? says(wordsIn(w)) : null]; })), rows = [];
   let hold = []; try { const m = await (await fetch('tests/photos.json')).json(), b = new Int8Array(await (await fetch('tests/photos.bin')).arrayBuffer()); hold = m.map((ids, i) => [ids, unit(b.slice(i * 512, i * 512 + 512))]).slice(0, 105); } catch {}
   const run = (set, w, o, read) => { let a = 0, b = 0, c = 0; for (const [id, e, k] of set) { const r = V.classify(e, new Set(), read ? k : null, w, o), ok = x => x === id || Array.isArray(id) && id.includes(x); a += ok(r.best[0].id); b += r.best.some(x => ok(x.id)); c += r.id != null && !ok(r.id); } return [a, b, c].map(x => +(100 * x / set.length).toFixed(1)); };
   const row = async (name, w, o, read) => { rows.push([name, ...run(t, w, o, read), ...run(hold, w, o)]); await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); };
-  await row('Shape and color only', null, null, false); await row('Plus words on the label', null, null, true);
-  for (const g of [6, 10, 14]) for (const k of [10, 18]) { await row(`Web photos ${g}/${k}`, web, { g, k }, false); await row(`Web photos ${g}/${k} plus words`, web, { g, k }, true); }
+  await row('Looks only', null, null, false); await row('Plus words on the label', null, null, true);
   return { packages: t.length, produce: hold.length, rows };
 }
 export async function files() {
