@@ -2,6 +2,8 @@
 import { store, save } from './store.js';
 import { kindOf } from './words.js';
 import { findCode } from './codes.js';
+import { covers, shortFor } from './plain.js';
+export { covers };
 export const KEYS = ['kcal','fat','sat','trans','chol','sodium','carb','fiber','sugar','protein','vitD','calcium','iron','potassium','vitA','vitC'];
 export let items = [];
 let usda = null;
@@ -21,19 +23,27 @@ const namesOf = f => [f.name, ...(f.aliases || [])].map(norm);
 // "2 ripe mangoes" -> the mango entry. Exact names win, then the longest known name inside the text.
 export function resolve(text) {
   const q = norm(text.replace(/^\s*[\d./]+\s*(x|lbs?|oz|bags?|bunch(es)?|cans?|pounds?|boxes|box)?\s+(of\s+)?/i, ''));
-  if (!q) return null;
+  if (!q) return null; const plain = shortFor(text) || covers(text)?.[0]; if (plain) return plain;
   const exact = all().find(f => norm(f.name) === q) || all().find(f => namesOf(f).includes(q)); if (exact) return exact.id;
   let best = null;
   for (const f of all()) for (const n of namesOf(f)) if (n.length > 2 && ` ${q} `.endsWith(` ${n} `) && (!best || n.length > best.n)) best = { id: f.id, n: n.length };
   return best?.id ?? null;
 }
 
-// Which open list line does this food satisfy?
+// Which open list line does this food satisfy? An exact line wins over a plain word like "cheese".
 export function lineFor(food) {
   if (!food) return null;
   const open = store.list.filter(l => !l.done), names = namesOf(food);
-  return open.find(l => l.food === food.id) || (food.barcode && byId(food.kind) ? lineFor(byId(food.kind)) : null) || open.find(l => names.includes(norm(l.text)))
-    || (food.barcode ? open.find(l => { const have = new Set(norm(`${food.brand || ''} ${food.name}`).split(' ')); const want = norm(l.text).split(' '); return want.every(w => have.has(w)); }) : null) || null;
+  return open.find(l => l.food === food.id && !covers(l.text)) || (food.barcode && byId(food.kind) ? lineFor(byId(food.kind)) : null) || open.find(l => names.includes(norm(l.text)) && !covers(l.text))
+    || (food.barcode ? open.find(l => { const have = new Set(norm(`${food.brand || ''} ${food.name}`).split(' ')); const want = norm(l.text).split(' '); return want.every(w => have.has(w)) && !covers(l.text); }) : null)
+    || open.find(l => covers(l.text)?.includes(food.id)) || null;
+}
+// Everything that would cross off a line that is still open: item id -> line id.
+export function wanted() {
+  const out = new Map(), open = store.list.filter(l => !l.done), put = (id, l) => id && !out.has(id) && out.set(id, l.id);
+  for (const l of open) if (!covers(l.text)) { put(l.food, l); const t = norm(l.text); for (const f of all()) if (namesOf(f).includes(t)) put(f.id, l); }
+  for (const l of open) for (const id of covers(l.text) || []) put(id, l);
+  return out;
 }
 
 export async function loadUsda() { return usda ||= await (await fetch('data/usda-all.json')).json(); }

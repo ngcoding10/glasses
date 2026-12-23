@@ -128,15 +128,16 @@ async function loop() {
     await sleep(Math.max(20, 220 - (performance.now() - t0)));
   }
 }
-const eyes = new Eyes(); let wasHeld = false;
+const eyes = new Eyes(); let wasHeld = false, want = new Map();
 async function look(n, t) {
   const w = cam.videoWidth, h = cam.videoHeight; let id = null, code = null, seen = null;
   if (S.barcodes && n % 3 === 1) code = await V.barcode(cam, w, h).catch(() => null);
   if (code) { const f = await F.product(code).catch(() => null); if (f) lastCode = { id: f.id, t }; }
   const fresh = lastCode.id && t - lastCode.t < 2500;
-  seen = await eyes.look(cam, w, h, { t, read: S.words && !fresh && (wasHeld || !S.requireHand), wanted: new Set(store.list.filter(l => !l.done && l.food).map(l => l.food)) });
+  seen = await eyes.look(cam, w, h, { t, read: S.words && !fresh && (wasHeld || !S.requireHand), wanted: (want = F.wanted()) });
   const { e, held } = seen; wasHeld = held > 0;
-  if (fresh) id = lastCode.id; else { id = seen.id; if (swap && id === swap.from) id = swap.to; if (id && held > 0 && !swap) { guesses = seen.best.map(b => b.id); lastLook = e.slice(); } }
+  if (fresh) id = lastCode.id; else { id = seen.id; if (id && track.item && id !== track.item && want.has(id) && want.get(id) === want.get(track.item)) id = track.item; // same line either way, so don't flip between them
+    if (swap && id === swap.from) id = swap.to; if (id && held > 0 && !swap) { guesses = seen.best.map(b => b.id); lastLook = e.slice(); } }
   // A barcode fills the frame and hides the hand, so reading one counts as holding it.
   const inHand = held > 0 || t - lastCode.t < 1500, cart = V.cartTaught() ? V.looksLikeCart(e) : null;
   if (!running) return;
@@ -161,7 +162,7 @@ function go(t) {
   for (const k of ['list', 'teach', 'foods']) $('t-' + k).hidden = k !== t; document.body.classList.toggle('teaching', t === 'teach'); track.reset(); if (['held', 'ask'].includes(ui.mode)) set({ mode: 'look' }); render();
 }
 function render() {
-  $('lines').innerHTML = store.list.map(l => { const f = F.byId(l.food || l.by), c = f && calories(f); return `<li class="${l.done ? 'off' : ''}" data-id="${esc(l.id)}"><button class="go" aria-pressed="${l.done}"><span>${esc(l.text)}</span><small>${l.extra ? 'Not on the original list' : f ? (f.name.toLowerCase() === l.text.toLowerCase() ? (c == null ? 'Will recognise' : `${c} calories, ${esc(f.serving)}`) : 'Looks for: ' + esc(f.name)) : 'Cross off by barcode or by hand'}</small></button><button class="x" aria-label="Remove ${esc(l.text)}">Remove</button></li>`; }).join('') || '<li>Add the first thing you need.</li>';
+  $('lines').innerHTML = store.list.map(l => { const f = F.byId(l.done && l.by || l.food || l.by), c = f && calories(f); return `<li class="${l.done ? 'off' : ''}" data-id="${esc(l.id)}"><button class="go" aria-pressed="${l.done}"><span>${esc(l.text)}</span><small>${l.extra ? 'Not on the original list' : !l.done && F.covers(l.text) ? `Any kind: ${esc(F.covers(l.text).slice(0, 3).map(id => F.byId(id).name.toLowerCase()).join(', '))}${F.covers(l.text).length > 3 ? ' and more' : ''}` : l.done && l.by && f && f.name.toLowerCase() !== l.text.toLowerCase() ? `Got ${esc(f.name.toLowerCase())}` : f ? (f.name.toLowerCase() === l.text.toLowerCase() ? (c == null ? 'Will recognise' : `${c} calories, ${esc(f.serving)}`) : 'Looks for: ' + esc(f.name)) : 'Cross off by barcode or by hand'}</small></button><button class="x" aria-label="Remove ${esc(l.text)}">Remove</button></li>`; }).join('') || '<li>Add the first thing you need.</li>';
   $('names').innerHTML = F.all().map(f => `<option value="${esc(f.name)}">`).join('');
   $('taught').innerHTML = Object.entries(store.taught).map(([id, v]) => `<li data-id="${esc(id)}"><span class="go"><span>${esc(F.byId(id)?.name ?? id)}</span><small>${v.length} looks</small></span><button class="x">Forget</button></li>`).join('') || '<li>Nothing yet. The built-in items already work without this.</li>';
   $('cartmsg').textContent = V.cartTaught() ? (store.cart.no.length ? 'Cart learned.' : 'Cart learned. Record the aisle too, so the two don\'t get mixed up.') : 'Not learned yet. Until then the app asks before crossing anything off.';

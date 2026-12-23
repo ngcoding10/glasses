@@ -60,6 +60,7 @@ function taughtLooks() {
   });
 }
 // Catalog scores, then package photos from the web, then what you taught, then words on the label, then a nudge for the list.
+// wanted: Map of item id -> list line, from foods.js wanted().
 // words: Map of id -> points for or against it, from js/wording.js, on the same scale as the catalog scores.
 // web: package patterns gathered from Open Food Facts, weaker than anything you taught yourself.
 export function classify(e, wanted = new Set(), words = null, web = webLooks, o = null) {
@@ -74,11 +75,14 @@ export function classify(e, wanted = new Set(), words = null, web = webLooks, o 
     const from = Math.max(base, lead - head.taughtLag - (took.has(seen) ? 0 : head.taughtOther)), said = words ? Math.max(words.has(id) ? says(id) : -1e9, ...[...took].map(says)) : 0;
     z.set(id, Math.max(z.get(id) ?? -1e9, from + head.taughtGain * Math.exp(-head.taughtFall * (1 - closest(e, looks))) + said));
   }
-  for (const id of wanted) if (z.has(id)) z.set(id, z.get(id) + head.listNudge);
+  const many = new Map(); for (const l of wanted.values()) many.set(l, (many.get(l) || 0) + 1);
+  for (const [id, l] of wanted.entries()) if (z.has(id)) z.set(id, z.get(id) + (many.get(l) > 1 ? head.kindNudge : head.listNudge)); // a line that takes many kinds gets a smaller push for each
   const r = [...z].sort((a, b) => b[1] - a[1]), top = Math.max(r[0][1], nothing);
   let sum = Math.exp(nothing - top); for (const [, v] of r) sum += Math.exp(v - top);
   const best = r.slice(0, 3).map(([id, v]) => ({ id, p: Math.exp(v - top) / sum, z: v }));
-  return { best, id: best[0].p >= head.sure && best[0].z >= base ? best[0].id : null };
+  // When several kinds would cross off the same line, being sure it is one of them is enough: yogurt or Greek yogurt.
+  const line = wanted.get?.(best[0].id); let p = best[0].p; if (line) { p = 0; for (const [id, v] of r) if (wanted.get(id) === line) p += Math.exp(v - top) / sum; }
+  return { best, id: p >= head.sure && best[0].z >= base ? best[0].id : null };
 }
 let webLooks = null;
 // Ready-made patterns from data/, or the ones this device gathered itself. Only valid for the model they were made with.
