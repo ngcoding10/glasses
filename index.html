@@ -60,9 +60,13 @@
     <h2>Your data</h2>
     <p class="note">Import a CSV with a name column. Optional columns: aliases (separated by ;), serving, grams, kcal, fat, sat, trans, chol, sodium, carb, fiber, sugar, protein, vitD, calcium, iron, potassium, vitA, vitC.</p>
     <p class="row"><label class="btn quiet">Import CSV or backup<input id="file" type="file" accept=".csv,.json,text/csv,application/json" hidden></label><button id="export" class="quiet">Save backup</button></p>
-    <h2>Test log</h2>
-    <p class="note">What the app saw, read and decided on your last trips. Words only, no pictures. Share it to work out mistakes.</p>
-    <p class="row"><button id="log" class="quiet">Share test log</button><button id="logclear" class="quiet">Clear it</button></p>
+    <h2>Test it</h2>
+    <label class="set"><input type="checkbox" data-set="scoring"> Test mode</label>
+    <p class="note">Hold things up in Shop and say if the first guess is right. Nothing gets crossed off while this is on. Aim for 30 different items.</p>
+    <p id="scoremsg" class="note" role="status"></p>
+    <ul id="misses" class="plain"></ul>
+    <p class="note">The log is what it saw, read and decided. Words only, no pictures. Send it to Claude to work out mistakes.</p>
+    <p class="row"><button id="log">Share test log</button><button id="scoreclear" class="quiet">Reset score</button><button id="logclear" class="quiet">Clear it</button></p>
     <p id="datamsg" class="note" role="status"></p>
   </section>
 </div>

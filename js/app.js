@@ -7,6 +7,7 @@ import { loadReader } from './read.js';
 import { refreshTaught, mergeFoods } from './migrate.js';
 import { Tracker } from './tracker.js';
 import * as Log from './log.js';
+import * as Score from './score.js';
 
 const $ = id => document.getElementById(id), cam = $('cam'), S = store.settings;
 const glasses = new URLSearchParams(location.search).has('glasses') || (innerWidth <= 620 && innerHeight <= 620 && Math.abs(innerWidth - innerHeight) < 60);
@@ -41,7 +42,27 @@ const tagHtml = n => `<div class="tag ${n.length > 14 ? 'long' : ''}">${esc(n)}<
 let cardNow = '';
 function card(html, cls = '') { if (html + cls === cardNow) return; cardNow = html + cls; $('card').className = cls; $('card').innerHTML = html; }
 
+/* ---------- Test mode ---------- */
+let emptyLooks = 0, handSince = 0, tookSec = 0;
+function scored(truth) {
+  const top = guesses.slice(0, 3), row = { t: Date.now(), said: ui.said ?? null, truth, top, sec: ui.said ? tookSec : 0 }; store.score.push(row); Log.note('score', { ...row, w: eyes.lines.map(l => l.text).join(' / ').slice(0, 200) });
+  save(); track.settle(); emptyLooks = 0; say(Score.isRight(row) ? 'Right.' : 'Noted.'); set({ mode: 'scored', id: truth });
+}
+function askTruth(said) {
+  ui.said = said; const rest = guesses.filter(g => g !== said && F.byId(g)).slice(0, 3);
+  panel(`<h2>What is it?</h2>${rest.map(g => `<button data-g="${esc(g)}">${esc(F.byId(g).name)}</button>`).join('')}<form><input list="names" autocomplete="off" placeholder="Something else" aria-label="What is it?"><button>Save</button></form><button data-close>Skip this one</button>`);
+  const done = id => { closePanel(); scored(id); }; $('panel').querySelectorAll('[data-g]').forEach(b => b.onclick = () => done(b.dataset.g));
+  $('panel').querySelector('form').onsubmit = e => { e.preventDefault(); const t = e.target.firstElementChild.value.trim(); if (t) done(F.resolve(t) || F.slug(t)); };
+}
+function drawTest(f, cal) {
+  const s = Score.summary(store.score); $('next').innerHTML = `<strong>Test mode</strong><span>${s.n ? `${s.right} of ${s.n} right` : 'Not scored yet'}</span>`;
+  if (ui.mode === 'held') { card(tagHtml(f.name) + '<p class="sub">Is that right?</p>'); keys([['Right', () => { ui.said = ui.id; scored(ui.id); }, 1], ['Wrong', () => askTruth(ui.id)]]); }
+  else if (ui.mode === 'scored') { card(`<p class="sub">Got it: ${esc(f?.name || ui.id)}. Put it down and pick the next one.</p>`); keys([['Undo', () => { store.score.pop(); save(); set({ mode: 'look' }); }]]); }
+  else { card('<p class="sub dim">Hold up any item</p>'); keys([['It says nothing', () => askTruth(null)]]); }
+}
+
 function draw() {
+  if (S.scoring && ['look', 'held', 'scored', 'ask', 'done'].includes(ui.mode)) return drawTest(ui.id && F.byId(ui.id));
   const open = store.list.filter(l => !l.done), all = store.list.filter(l => !l.extra), got = all.filter(l => l.done).length;
   $('next').innerHTML = !all.length ? '<strong>No list yet</strong>' : open.length ? `<strong>Next: ${esc(open[0].text)}</strong><span>${got} of ${all.length}</span>` : `<strong>That's everything</strong><span>${got} of ${all.length}</span>`;
   const f = ui.id && F.byId(ui.id), cal = f && calories(f), facts = f && !f.nofood && `<p class="sub dim">${cal == null ? 'No nutrition saved yet' : `${cal} calories, ${esc(f.serving)}`}</p>`;
@@ -121,8 +142,12 @@ async function look(n, t) {
   if (!running) return;
   Log.look({ best: seen.best, id, held, cart, code, lines: eyes.lines, ms: performance.now() - t });
   if (S.think) { $('think').hidden = false; $('think').textContent = `in hand ${inHand ? 'yes' : 'no'}  cart ${cart ? cart.yes.toFixed(2) + (cart.is ? ' yes' : ' no') : '-'}  ${Math.round(performance.now() - t)} ms\n` + (seen ? seen.best.map(b => `${F.byId(b.id)?.name ?? b.id} ${(b.p * 100).toFixed(0)}%`).join('\n') + (eyes.lines.length ? '\nreads: ' + eyes.lines.map(l => l.text).join(', ').slice(0, 90) : '') : 'barcode'); } else $('think').hidden = true;
+  if (inHand) { if (!handSince) handSince = t; emptyLooks = 0; } else if (++emptyLooks >= 4) { handSince = 0; if (S.scoring) guesses = []; }
+  if (S.scoring && ui.mode === 'scored') { if (emptyLooks < 4) return; eyes.forget(); track.reset(); set({ mode: 'look' }); }
+  if (seen.best && inHand && !swap && !id) guesses = seen.best.map(b => b.id);
   for (const e of track.push({ t, id, hand: inHand, cart: cart?.is })) { Log.note(e.type, { id: e.id });
-    if (e.type === 'held') { set({ mode: 'held', id: e.id }); say(F.byId(e.id).name); }
+    if (S.scoring && e.type !== 'held') { if (ui.mode === 'held' && $('panel').hidden) set({ mode: 'held', id: ui.id }); continue; }
+    if (e.type === 'held') { tookSec = handSince ? (t - handSince) / 1000 : 0; set({ mode: 'held', id: e.id }); say(F.byId(e.id).name); }
     if (e.type === 'placed') place(e.id);
     if (e.type === 'ask') set({ mode: 'ask', id: e.id });
     if (e.type === 'ask-expired' && ui.mode === 'ask') set({ mode: 'look' });
@@ -140,6 +165,7 @@ function render() {
   $('names').innerHTML = F.all().map(f => `<option value="${esc(f.name)}">`).join('');
   $('taught').innerHTML = Object.entries(store.taught).map(([id, v]) => `<li data-id="${esc(id)}"><span class="go"><span>${esc(F.byId(id)?.name ?? id)}</span><small>${v.length} looks</small></span><button class="x">Forget</button></li>`).join('') || '<li>Nothing yet. The built-in items already work without this.</li>';
   $('cartmsg').textContent = V.cartTaught() ? (store.cart.no.length ? 'Cart learned.' : 'Cart learned. Record the aisle too, so the two don\'t get mixed up.') : 'Not learned yet. Until then the app asks before crossing anything off.';
+  $('scoremsg').textContent = Score.text(store.score); $('misses').innerHTML = store.score.filter(r => !Score.isRight(r)).slice(-40).reverse().map(r => `<li><span class="go"><span>${esc(F.byId(r.truth)?.name ?? r.truth)}</span><small>${r.said ? 'It said ' + esc(F.byId(r.said)?.name ?? r.said) : 'It gave no answer'}</small></span></li>`).join('');
   document.querySelectorAll('[data-set]').forEach(i => i.type === 'checkbox' ? i.checked = !!S[i.dataset.set] : i.value = S[i.dataset.set]); $('cartbar').textContent = Math.round(S.cartBar * 100) + '%';
 }
 $('addform').onsubmit = e => { e.preventDefault(); addLines($('add').value); $('add').value = ''; };
@@ -179,9 +205,10 @@ $('find').oninput = async () => {
 $('found').onclick = e => { const b = e.target.closest('button'); if (!b) return; const f = hits[b.closest('li').dataset.i];
   if (b.className === 'x') { const name = prompt('Use this label for which item?', $('teachname').value || ''); if (!name) return; const known = F.items.find(i => F.norm(i.name) === F.norm(name)); if (known) { $('datamsg').textContent = `${known.name} already has a label.`; return; } F.addFood({ id: F.slug(name), name: name.trim(), ...f }); $('datamsg').textContent = `${name.trim()} now uses ${f.usdaName}.`; return; }
   go('shop'); labelPanel({ ...f, name: f.name || f.usdaName }); };
-document.querySelectorAll('[data-set]').forEach(i => i.oninput = () => { S[i.dataset.set] = i.type === 'checkbox' ? i.checked : +i.value; if (i.dataset.set === 'requireHand') track.o.requireHand = S.requireHand; save(); });
+document.querySelectorAll('[data-set]').forEach(i => i.oninput = () => { S[i.dataset.set] = i.type === 'checkbox' ? i.checked : +i.value; if (i.dataset.set === 'requireHand') track.o.requireHand = S.requireHand; save(); if (i.dataset.set === 'scoring') { track.reset(); if (running) set({ mode: 'look' }); } });
+$('scoreclear').onclick = () => { store.score.length = 0; save(); };
 $('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const t = await f.text(); if (/\.json$/i.test(f.name)) { await importAll(t); V.forget(); $('datamsg').textContent = 'Backup loaded.'; } else $('datamsg').textContent = `${F.importCsv(t)} foods added to your table.`; } catch (x) { $('datamsg').textContent = x.message; } e.target.value = ''; };
-$('log').onclick = () => Log.share({ list: store.list.map(l => [l.text, l.food, l.done]), settings: S, taught: Object.fromEntries(Object.entries(store.taught).map(([k, v]) => [k, v.length])) });
+$('log').onclick = () => Log.share({ list: store.list.map(l => [l.text, l.food, l.done]), settings: S, score: store.score, taught: Object.fromEntries(Object.entries(store.taught).map(([k, v]) => [k, v.length])) });
 $('logclear').onclick = async e => { await Log.clear(); e.target.textContent = 'Cleared'; setTimeout(() => e.target.textContent = 'Clear it', 1500); };
 $('export').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportAll()], { type: 'application/json' })); a.download = 'taught.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 

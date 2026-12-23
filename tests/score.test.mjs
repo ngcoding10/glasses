@@ -1,0 +1,3 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { summary, text } from '../js/score.js';
+const rows = [{ said: 'mango', truth: 'mango', top: ['mango', 'lime'], sec: 1 }, { said: 'lime', truth: 'mango', top: ['lime', 'mango'], sec: 3 }, { said: null, truth: 'taro', top: ['potato'], sec: 0 }, { said: 'fig', truth: 'plum', top: ['fig'], sec: 2 }];
+test('scores first guess, top three and no answer', () => { const s = summary(rows); assert.deepEqual([s.n, s.right, s.top, s.none, s.rightPc, s.topPc, s.sec], [4, 1, 2, 1, 25, 50, 2]); assert.match(text(rows), /1 of 4 right \(25%\)/); assert.match(text([]), /No items/); });
