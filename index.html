@@ -48,7 +48,7 @@
   </section>
   <section id="t-foods" class="sheet" hidden>
     <h1>Foods</h1>
-    <form id="findform"><input id="find" type="search" autocomplete="off" placeholder="Search 8,789 USDA foods" aria-label="Search foods"></form>
+    <form id="findform"><input id="find" type="search" autocomplete="off" placeholder="Search foods and 365 products" aria-label="Search foods"></form>
     <ul id="found"></ul>
     <h2>Settings</h2>
     <label class="set"><input type="checkbox" data-set="speak"> Say items out loud</label>
@@ -60,6 +60,9 @@
     <h2>Your data</h2>
     <p class="note">Import a CSV with a name column. Optional columns: aliases (separated by ;), serving, grams, kcal, fat, sat, trans, chol, sodium, carb, fiber, sugar, protein, vitD, calcium, iron, potassium, vitA, vitC.</p>
     <p class="row"><label class="btn quiet">Import CSV or backup<input id="file" type="file" accept=".csv,.json,text/csv,application/json" hidden></label><button id="export" class="quiet">Save backup</button></p>
+    <h2>Test log</h2>
+    <p class="note">What the app saw, read and decided on your last trips. Words only, no pictures. Share it to work out mistakes.</p>
+    <p class="row"><button id="log" class="quiet">Share test log</button><button id="logclear" class="quiet">Clear it</button></p>
     <p id="datamsg" class="note" role="status"></p>
   </section>
 </div>

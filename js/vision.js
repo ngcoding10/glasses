@@ -93,8 +93,12 @@ export function looksLikeCart(e) {
   cartCache ||= { yes: store.cart.yes.map(unpack), no: store.cart.no.map(unpack) };
   const y = closest(e, cartCache.yes), n = closest(e, cartCache.no); return { yes: y, no: n, is: y >= store.settings.cartBar && y > n + .02 };
 }
+export async function loadBarcodes() {
+  if (readBarcodes) return; const m = await import('../vendor/zxing/es/reader/index.js'), o = { overrides: { locateFile: () => url('vendor/zxing/zxing_reader.wasm') } };
+  await m.prepareZXingModule({ ...o, fireImmediately: true }); readBarcodes = m.readBarcodes;
+}
 export async function barcode(src, w, h) {
-  if (!readBarcodes) { const m = await import('../vendor/zxing/es/reader/index.js'); m.prepareZXingModule({ overrides: { locateFile: () => url('vendor/zxing/zxing_reader.wasm') } }); readBarcodes = m.readBarcodes; }
+  await loadBarcodes();
   const k = Math.min(1, 960 / Math.max(w, h)); bar.width = w * k; bar.height = h * k; bx.drawImage(src, 0, 0, bar.width, bar.height);
   const r = await readBarcodes(bx.getImageData(0, 0, bar.width, bar.height), { formats: ['EAN13', 'EAN8', 'UPCA', 'UPCE'], maxNumberOfSymbols: 1 });
   return r[0]?.isValid ? r[0].text : null;

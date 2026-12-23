@@ -6,6 +6,7 @@ import { Eyes } from './eyes.js';
 import { loadReader } from './read.js';
 import { refreshTaught, mergeFoods } from './migrate.js';
 import { Tracker } from './tracker.js';
+import * as Log from './log.js';
 
 const $ = id => document.getElementById(id), cam = $('cam'), S = store.settings;
 const glasses = new URLSearchParams(location.search).has('glasses') || (innerWidth <= 620 && innerHeight <= 620 && Math.abs(innerWidth - innerHeight) < 60);
@@ -24,9 +25,10 @@ function say(text) { if (!S.speak || !('speechSynthesis' in window)) return; spe
 /* ---------- HUD ---------- */
 function set(next) { ui = next; if (['look', 'start', 'done'].includes(ui.mode)) swap = null; draw(); }
 function notIt() {
-  const pool = guesses.filter(g => F.byId(g)); const to = pool[(pool.indexOf(ui.id) + 1) % pool.length]; if (!to || to === ui.id) return go('teach');
+  const pool = guesses.filter(g => F.byId(g)); const to = pool[(pool.indexOf(ui.id) + 1) % pool.length]; Log.note('not it', { was: ui.id, to: to || null }); if (!to || to === ui.id) return go('teach');
   swap = { from: swap?.from || ui.id, to, look: swap?.look || lastLook }; track.relabel(to); say(F.byId(to).name); set({ ...ui, id: to });
 }
+let saved = null; const askSaved = (what = 'big') => navigator.serviceWorker?.controller?.postMessage(what);
 let keyActions = [], keysNow = '';
 function keys(list) {
   keyActions = list.map(k => k[1]); const sig = list.map(k => k[0] + (k[2] || '')).join('|'); if (sig === keysNow) return; keysNow = sig;
@@ -45,7 +47,7 @@ function draw() {
   const f = ui.id && F.byId(ui.id), cal = f && calories(f), facts = f && !f.nofood && `<p class="sub dim">${cal == null ? 'No nutrition saved yet' : `${cal} calories, ${esc(f.serving)}`}</p>`;
   const listKey = glasses ? [['List', () => listPanel()]] : [];
   const nutrition = ['Nutrition', () => labelPanel(f)];
-  if (ui.mode === 'start') { card(`<p class="sub">${ui.note ? esc(ui.note) : 'Hold up a food. The camera picture stays on this device.'}</p>`); keys([['Start camera', start, 1], ...listKey]); }
+  if (ui.mode === 'start') { card(`<p class="sub">${ui.note ? esc(ui.note) : 'Hold up a food. The camera picture stays on this device.'}</p>${saved == null || ui.note ? '' : `<p class="sub dim">${saved ? 'Ready with no signal.' : 'First start downloads about 75 MB. Do it on Wi-Fi.'}</p>`}`); keys([['Start camera', start, 1], ...listKey]); }
   else if (ui.mode === 'loading') { card(`<p class="sub">Getting ready ${Math.round((ui.p || 0) * 100)}%</p>`); keys(listKey); }
   else if (ui.mode === 'look') { card(`<p class="sub dim">${S.requireHand ? 'Hold something up' : 'Point at something'}</p>`); keys(listKey); }
   else if (ui.mode === 'held') { const l = F.lineFor(f); card(tagHtml(f.name) + (facts || '') + `<p class="sub">${l ? (V.cartTaught() ? 'On your list. Drop it in the cart.' : 'On your list.') : 'Not on your list.'}</p>`); keys([['In the cart', () => { track.settle(); place(ui.id); }, 1], nutrition, ...(ui.id.startsWith('upc-') ? [] : [['Not it', notIt]])]); }
@@ -65,14 +67,14 @@ function listPanel() {
 /* ---------- Crossing things off ---------- */
 let last = null;
 function place(id) {
-  const f = F.byId(id); if (!f) return; const l = F.lineFor(f);
+  const f = F.byId(id); if (!f) return; const l = F.lineFor(f); Log.note('in cart', { id, line: l?.text });
   if (swap?.to === id && swap.from !== id && swap.look) { setTaught(id, [pack(swap.look)]).catch(() => {}); V.forget(); }
   if (l) { l.done = true; l.by = id; last = { line: l }; } else { const x = { id: crypto.randomUUID(), text: f.name, food: id, done: true, extra: true }; store.list.push(x); last = { line: x }; }
   save(); const nx = store.list.find(x => !x.done);
   say(l ? `${doneLine(f.name)}. ${nx ? 'Next, ' + nx.text : "That's everything on your list"}.` : `${f.name}, not on your list.`);
   set({ mode: 'done', id, listed: !!l }); clearTimeout(doneTimer); doneTimer = setTimeout(() => ui.mode === 'done' && set({ mode: 'look' }), 6000);
 }
-function undo() { if (!last) return; if (last.line.extra) store.list.splice(store.list.indexOf(last.line), 1); else { last.line.done = false; delete last.line.by; } last = null; save(); set({ mode: 'look' }); }
+function undo() { if (!last) return; Log.note('undo', { id: last.line.by || last.line.food }); if (last.line.extra) store.list.splice(store.list.indexOf(last.line), 1); else { last.line.done = false; delete last.line.by; } last = null; save(); set({ mode: 'look' }); }
 function addLines(text) { for (const t of text.split(/[,\n]+/).map(x => x.trim()).filter(Boolean)) store.list.push({ id: crypto.randomUUID(), text: t, food: F.resolve(t), done: false }); save(); }
 
 /* ---------- Camera ---------- */
@@ -88,11 +90,11 @@ function stopAll(note) { running = false; stream?.getTracks().forEach(t => t.sto
 async function ready() { // iPhones only allow speech that starts from a tap, so warm it up here.
   if (S.speak && 'speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
   set({ mode: 'loading', p: 0 }); await openCamera(); await V.load(p => ui.mode === 'loading' && set({ mode: 'loading', p }));
-  await refreshTaught(); if (S.words) loadReader().catch(() => {});
+  await refreshTaught(); Promise.allSettled([S.words && loadReader(), S.barcodes && V.loadBarcodes()]).then(() => askSaved('save'));
 }
 async function start() {
   if (busy) return; busy = true;
-  try { await ready(); set({ mode: 'look' }); loop(); } catch (e) { stopAll(WHY[e.name] || e.message || 'The camera did not start.'); } finally { busy = false; }
+  try { await ready(); set({ mode: 'look' }); Log.note('start', { cam: [cam.videoWidth, cam.videoHeight], list: store.list.filter(l => !l.done).map(l => [l.text, l.food]) }); loop(); } catch (e) { Log.note('error', { e: `${e.name}: ${e.message}` }); stopAll(WHY[e.name] || e.message || 'The camera did not start.'); } finally { busy = false; }
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && stream) stopAll('Paused while the app was in the background.'); });
 
@@ -101,7 +103,7 @@ async function loop() {
   while (running) {
     const t0 = performance.now();
     if (tab !== 'shop' || !$('panel').hidden || cam.readyState < 2) { await sleep(150); continue; }
-    try { await look(n++, t0); } catch (e) { console.error(e); await sleep(400); }
+    try { await look(n++, t0); } catch (e) { console.error(e); Log.note('error', { e: `${e.name}: ${e.message}` }); await sleep(400); }
     await sleep(Math.max(20, 220 - (performance.now() - t0)));
   }
 }
@@ -117,8 +119,9 @@ async function look(n, t) {
   // A barcode fills the frame and hides the hand, so reading one counts as holding it.
   const inHand = held > 0 || t - lastCode.t < 1500, cart = V.cartTaught() ? V.looksLikeCart(e) : null;
   if (!running) return;
+  Log.look({ best: seen.best, id, held, cart, code, lines: eyes.lines, ms: performance.now() - t });
   if (S.think) { $('think').hidden = false; $('think').textContent = `in hand ${inHand ? 'yes' : 'no'}  cart ${cart ? cart.yes.toFixed(2) + (cart.is ? ' yes' : ' no') : '-'}  ${Math.round(performance.now() - t)} ms\n` + (seen ? seen.best.map(b => `${F.byId(b.id)?.name ?? b.id} ${(b.p * 100).toFixed(0)}%`).join('\n') + (eyes.lines.length ? '\nreads: ' + eyes.lines.map(l => l.text).join(', ').slice(0, 90) : '') : 'barcode'); } else $('think').hidden = true;
-  for (const e of track.push({ t, id, hand: inHand, cart: cart?.is })) {
+  for (const e of track.push({ t, id, hand: inHand, cart: cart?.is })) { Log.note(e.type, { id: e.id });
     if (e.type === 'held') { set({ mode: 'held', id: e.id }); say(F.byId(e.id).name); }
     if (e.type === 'placed') place(e.id);
     if (e.type === 'ask') set({ mode: 'ask', id: e.id });
@@ -178,6 +181,8 @@ $('found').onclick = e => { const b = e.target.closest('button'); if (!b) return
   go('shop'); labelPanel({ ...f, name: f.name || f.usdaName }); };
 document.querySelectorAll('[data-set]').forEach(i => i.oninput = () => { S[i.dataset.set] = i.type === 'checkbox' ? i.checked : +i.value; if (i.dataset.set === 'requireHand') track.o.requireHand = S.requireHand; save(); });
 $('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const t = await f.text(); if (/\.json$/i.test(f.name)) { await importAll(t); V.forget(); $('datamsg').textContent = 'Backup loaded.'; } else $('datamsg').textContent = `${F.importCsv(t)} foods added to your table.`; } catch (x) { $('datamsg').textContent = x.message; } e.target.value = ''; };
+$('log').onclick = () => Log.share({ list: store.list.map(l => [l.text, l.food, l.done]), settings: S, taught: Object.fromEntries(Object.entries(store.taught).map(([k, v]) => [k, v.length])) });
+$('logclear').onclick = async e => { await Log.clear(); e.target.textContent = 'Cleared'; setTimeout(() => e.target.textContent = 'Clear it', 1500); };
 $('export').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportAll()], { type: 'application/json' })); a.download = 'taught.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 
 /* ---------- Start up ---------- */
@@ -191,5 +196,10 @@ try { const r = await fetch('data/taught.json'); if (r.ok) { const t = await r.t
 const m = location.hash.match(/^#list=(.*)/); if (m) { const have = new Set(store.list.filter(l => !l.done).map(l => l.text.toLowerCase())); addLines(decodeURIComponent(m[1]).split(',').filter(t => !have.has(t.trim().toLowerCase())).join(',')); history.replaceState(null, '', location.pathname + location.search); }
 for (const l of store.list) if (!l.food) l.food = F.resolve(l.text);
 render(); draw();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1')) {
+  const sw = navigator.serviceWorker, first = !sw.controller; sw.register('sw.js').catch(() => {});
+  // A finished update takes over at once if nothing is going on; otherwise next time the app opens.
+  sw.addEventListener('controllerchange', () => { if (!first && ui.mode === 'start' && tab === 'shop') location.reload(); else askSaved(running ? 'save' : 'big'); });
+  sw.addEventListener('message', e => { if (e.data.big) { saved = !e.data.left; draw(); } }); askSaved();
+}
 document.documentElement.dataset.ready = '1';

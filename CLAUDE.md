@@ -57,5 +57,6 @@ Chances are out of all 700 catalog items, one look, nothing on the list unless i
 
 ## Style
 - HUD sizes are in `cqw` so the phone preview matches the lens. Add new HUD content inside `#hud` or `#panel`.
-- After changing any file in `model/` or `vendor/`, raise `V` in `sw.js` or phones will keep the old one.
+- Run `npm run stamp` before every commit. Phones serve everything from their own copy and only fetch a new set when the stamp in `sw.js` changes; `npm test` fails if you forget. New files the app needs go in `CODE` or `BIG` in `sw.js`. This is on purpose: a store with one bar of signal must not hold up the app.
+- `js/log.js` keeps a text-only record of every trip (Foods, Share test log): what it saw, words read, what it decided, Not it and Undo presses. Start there when something was recognised wrong.
 - A new `eye.onnx` also needs a new `version` in `head.json`. Looks only compare within one version, so `js/migrate.js` redoes taught looks from their saved photos, and older package patterns are ignored.
