@@ -60,19 +60,20 @@ function taughtLooks() {
   });
 }
 // Catalog scores, then package photos from the web, then what you taught, then words on the label, then a nudge for the list.
-// words: what the label says, from matchWords. trust is how often a product that names this item really is that item, counted
-// over 30,000 US product names: "salt" on a label rarely means salt.
+// words: Map of id -> points for or against it, from js/wording.js, on the same scale as the catalog scores.
 // web: package patterns gathered from Open Food Facts, weaker than anything you taught yourself.
 export function classify(e, wanted = new Set(), words = null, web = webLooks, o = null) {
   taughtCache ||= taughtLooks();
-  const { z, nothing } = catalog(e), base = head.scale * head.unknown, seen = first(z);
+  const { z, nothing } = catalog(e), base = head.scale * head.unknown, seen = first(z), says = id => words?.get(id) || 0;
   if (web && (o?.g ?? head.webGain)) { const g = o?.g ?? head.webGain, k = o?.k ?? head.webFall; for (const [id, looks] of web) if (looks.length && z.has(id)) z.set(id, z.get(id) + g * Math.exp(-k * (1 - closest(e, looks)))); }
   const lead = Math.max(...z.values());
+  if (words) { for (const [id, v] of z) z.set(id, v + says(id)); for (const [id, v] of words) if (!z.has(id)) z.set(id, Math.max(base, lead - head.wordLag) + v); }
+  // The label speaks for a taught product as much as it speaks for the kinds of thing that product looks like, so a taught
+  // yogurt gains from "yogurt" and loses to a bag that says "granola".
   for (const [id, looks, took] of taughtCache) {
-    const from = Math.max(base, lead - head.taughtLag - (took.has(seen) ? 0 : head.taughtOther));
-    z.set(id, Math.max(z.get(id) ?? -1e9, from + head.taughtGain * Math.exp(-head.taughtFall * (1 - closest(e, looks)))));
+    const from = Math.max(base, lead - head.taughtLag - (took.has(seen) ? 0 : head.taughtOther)), said = words ? Math.max(words.has(id) ? says(id) : -1e9, ...[...took].map(says)) : 0;
+    z.set(id, Math.max(z.get(id) ?? -1e9, from + head.taughtGain * Math.exp(-head.taughtFall * (1 - closest(e, looks))) + said));
   }
-  for (const [id, k] of words || []) z.set(id, Math.max(z.get(id) ?? base, base, lead - head.wordLag) + head.wordGain * k * (head.trust?.[id] ?? 1));
   for (const id of wanted) if (z.has(id)) z.set(id, z.get(id) + head.listNudge);
   const r = [...z].sort((a, b) => b[1] - a[1]), top = Math.max(r[0][1], nothing);
   let sum = Math.exp(nothing - top); for (const [, v] of r) sum += Math.exp(v - top);

@@ -1,0 +1,12 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+const W = await import('../js/wording.js'), C = await import('../js/codes.js'), b = fs.readFileSync('model/words.bin');
+W.setWords({ json: JSON.parse(fs.readFileSync('model/words.json')), bin: b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }); C.setCodes(fs.readFileSync('model/codes.txt', 'utf8'));
+const top = (...l) => { const p = W.pointsFor(W.wordsIn(l.map(([text, size = .1, sure = 1]) => ({ text, size, sure })))); return [...p].sort((a, b) => b[1] - a[1])[0]?.[0]; };
+test('brands speak for what they sell', () => { assert.equal(top(['Oatly'], ['Original']), 'oat-milk'); assert.equal(top(['Charmin'], ['Ultra Soft', .05]), 'toilet-paper'); assert.equal(top(['Kettle'], ['Sea Salt & Vinegar']), 'potato-chips'); });
+test('flavors do not win over the product', () => { assert.equal(top(['Sour Cream & Onion'], ['Potato Chips', .05]), 'potato-chips'); assert.equal(top(['Honey Nut'], ['Cereal', .04]), 'cereal'); });
+test('misread and joined words still count', () => { assert.equal(top(['POTATOCHIPS']), 'potato-chips'); assert.equal(top(['Almand Butter']), 'almond-butter'); assert.equal(top(['Spaghettl']), 'spaghetti'); });
+test('a name split over two lines counts as one', () => { assert.equal(top(['Peanut', .2], ['Butter', .2]), 'peanut-butter'); });
+test('unknown words say nothing', () => { assert.equal(top(['qxzzv']), undefined); assert.equal(W.wordsIn([{ text: 'Milk', size: .1, sure: .5 }]).size, 0); });
+test('barcodes work without a connection', async () => { const f = await C.findCode('0' + String(await some())); assert.ok(f.name && f.kind); assert.equal(await C.findCode('1'), null); });
+const some = async () => { const l = fs.readFileSync('model/codes.txt', 'utf8').split('\n'); let at = 0; for (let i = 1; i < 30000; i++) at += parseInt(l[i].split('\t')[0], 36); return at; };

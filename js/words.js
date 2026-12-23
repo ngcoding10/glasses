@@ -12,8 +12,8 @@ function near(a, b) {
 const WEAK = new Set(['salt', 'honey', 'sugar', 'water', 'vanilla', 'cinnamon', 'plant', 'wrap', 'cake', 'pepper', 'chocolate bar', 'mint', 'sage']);
 let index = null, indexed = null;
 function phrases(foods) {
-  if (index && indexed === foods.length) return index;
-  indexed = foods.length; index = [];
+  const key = foods.length + ' ' + foods.at(-1)?.id; if (index && indexed === key) return index;
+  indexed = key; index = [];
   for (const f of foods) for (const n of new Set([f.name, ...(f.aliases || [])].map(norm))) { const w = n.split(' ').filter(Boolean); if (n.length > 2) index.push({ id: f.id, n, w, main: norm(f.name) === n }); }
   return index;
 }

@@ -27,7 +27,8 @@ If it gets a name wrong, tap Not it until the right one shows, then In the cart.
 
 ## Where things come from
 - Nutrition: USDA National Nutrient Database, Standard Reference 28 (public domain).
-- Packaged products and package photos: Open Food Facts (database under the Open Database License, photos under CC BY-SA).
+- Packaged products and package photos: Open Food Facts (database under the Open Database License, photos under CC BY-SA). The word table, the barcode list and the package patterns are made from it.
+- Photos of less common produce and household things: Wikimedia Commons, under each photo's own open license. Only recognition patterns are kept, not the photos.
 - Recognition: TinyCLIP ViT-40M/32 by Microsoft (MIT), fine-tuned on the Grocery Store Dataset by Marcus Klasson (MIT), Freiburg Groceries, LVIS, Open Images, Fruits-360 (CC BY-SA) and 20,852 US package photos from Open Food Facts (CC BY-SA). Everything after the first is fine for personal use. Check their terms before selling anything built on this model.
 - Label reading: PaddleOCR (Apache 2.0).
 - ONNX Runtime Web, zxing-wasm, hyparquet (MIT).

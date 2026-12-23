@@ -5,6 +5,8 @@ import * as F from './foods.js';
 import * as V from './vision.js';
 import { kindOf } from './words.js';
 import { loadReader, readWords } from './read.js';
+import { loadWords, wordsIn } from './wording.js';
+import { says } from './eyes.js';
 import { getWeb, putWeb } from './db.js';
 import { zip } from './zip.js';
 import { parquetMetadataAsync, parquetReadObjects } from '../vendor/hyparquet/index.js';
@@ -128,7 +130,8 @@ export async function gathered(any = false) { const out = {}, v = V.modelVersion
 const unit = a => { const o = Float32Array.from(a); let n = 0; for (const x of o) n += x * x; n = Math.sqrt(n); return o.map(x => x / n); };
 export async function measure() {
   await V.load(); const s = await gathered(); if (!Object.keys(s).length) return null;
-  const web = Object.entries(s).map(([id, l]) => [id, l.looks.map(x => unit(x.e))]), t = Object.entries(s).flatMap(([id, l]) => l.test.map(x => [id, unit(x.e), new Map(x.w || [])])), rows = [];
+  await loadWords(); const read = {}; for (const id of Object.keys(s)) read[id] = await getWeb('text:' + id) || {};
+  const web = Object.entries(s).map(([id, l]) => [id, l.looks.map(x => unit(x.e))]), t = Object.entries(s).flatMap(([id, l]) => l.test.map(x => { const w = (read[id][x.c] || []).map(([text, size, sure]) => ({ text, size, sure })); return [id, unit(x.e), w.length ? says(wordsIn(w)) : null]; })), rows = [];
   let hold = []; try { const m = await (await fetch('tests/photos.json')).json(), b = new Int8Array(await (await fetch('tests/photos.bin')).arrayBuffer()); hold = m.map((ids, i) => [ids, unit(b.slice(i * 512, i * 512 + 512))]).slice(0, 105); } catch {}
   const run = (set, w, o, read) => { let a = 0, b = 0, c = 0; for (const [id, e, k] of set) { const r = V.classify(e, new Set(), read ? k : null, w, o), ok = x => x === id || Array.isArray(id) && id.includes(x); a += ok(r.best[0].id); b += r.best.some(x => ok(x.id)); c += r.id != null && !ok(r.id); } return [a, b, c].map(x => +(100 * x / set.length).toFixed(1)); };
   const row = async (name, w, o, read) => { rows.push([name, ...run(t, w, o, read), ...run(hold, w, o)]); await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); };
@@ -137,11 +140,12 @@ export async function measure() {
   return { packages: t.length, produce: hold.length, rows };
 }
 export async function files() {
-  const s = await gathered(), sc = await getWeb('scan'), pack = f => { const ids = [], codes = [], parts = []; for (const [id, l] of Object.entries(s)) for (const x of l[f]) { ids.push(id); codes.push(x.c); parts.push(x.e); } return [ids, codes, new Blob(parts)]; }, [ids, codes, bin] = pack('looks'), [ti, tc, tb] = pack('test');
-  return [{ name: 'packages.json', data: JSON.stringify({ model: V.modelVersion(), ids, codes }) }, { name: 'packages.bin', data: bin }, { name: 'tests.json', data: JSON.stringify({ ids: ti, codes: tc, words: Object.values(s).flatMap(l => l.test.map(x => x.w || [])) }) }, { name: 'tests.bin', data: tb }, { name: 'products.json', data: JSON.stringify(Object.values(sc?.products || {})) }, { name: 'picks.json', data: JSON.stringify(sc?.pick || {}) }];
+  const s = await gathered(), read = {}; for (const id of Object.keys(s)) read[id] = await getWeb('text:' + id) || {};
+  const sc = await getWeb('scan'), pack = f => { const ids = [], codes = [], parts = []; for (const [id, l] of Object.entries(s)) for (const x of l[f]) { ids.push(id); codes.push(x.c); parts.push(x.e); } return [ids, codes, new Blob(parts)]; }, [ids, codes, bin] = pack('looks'), [ti, tc, tb] = pack('test');
+  return [{ name: 'packages.json', data: JSON.stringify({ model: V.modelVersion(), ids, codes }) }, { name: 'packages.bin', data: bin }, { name: 'tests.json', data: JSON.stringify({ ids: ti, codes: tc, lines: ti.map((id, i) => read[id][tc[i]] || []) }) }, { name: 'tests.bin', data: tb }, { name: 'products.json', data: JSON.stringify(Object.values(sc?.products || {})) }, { name: 'picks.json', data: JSON.stringify(sc?.pick || {}) }];
 }
 $('go').onclick = async () => { $('go').disabled = true; try { await gather(); } catch (e) { say(e.message); } running = false; $('go').disabled = false; };
-$('check').onclick = async () => { say('Measuring.'); const m = await measure(); if (!m) { say('Nothing gathered yet.'); return; } say(`${m.packages} package photos it has not studied, and ${m.produce} held produce photos.`); $('out').innerHTML = `<table><tr><th>Method</th><th>Package right</th><th>In top 3</th><th>Wrong answers</th><th>Produce right</th><th>In top 3</th><th>Wrong answers</th></tr>${m.rows.map(r => `<tr>${r.map((c, i) => `<td>${c}${i ? '%' : ''}</td>`).join('')}</tr>`).join('')}</table>`; };
+$('check').onclick = async () => { await readLabels(0); say('Measuring.'); const m = await measure(); if (!m) { say('Nothing gathered yet.'); return; } say(`${m.packages} package photos it has not studied, and ${m.produce} held produce photos.`); $('out').innerHTML = `<table><tr><th>Method</th><th>Package right</th><th>In top 3</th><th>Wrong answers</th><th>Produce right</th><th>In top 3</th><th>Wrong answers</th></tr>${m.rows.map(r => `<tr>${r.map((c, i) => `<td>${c}${i ? '%' : ''}</td>`).join('')}</tr>`).join('')}</table>`; };
 $('save').onclick = async () => { const f = new File([await zip(await files())], 'package-data.zip', { type: 'application/zip' }); if (navigator.canShare?.({ files: [f] }) && /iPhone|iPad/.test(navigator.userAgent)) return navigator.share({ files: [f] }).catch(() => {}); const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); };
 await F.loadFoods(); window.gatherTools = { gather, gatherLoose, readLabels, measure, files, gathered, getWeb, stop: () => { running = false; } };
 const had = Object.keys(await gathered().catch(() => ({}))).length; say(had ? `So far: ${had} of ${kinds().length} kinds of package.` : `${kinds().length} kinds of package to look up.`);

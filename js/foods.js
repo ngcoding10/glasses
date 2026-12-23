@@ -1,6 +1,7 @@
 // The food table. Recognition only ever produces an id; everything else is looked up here.
 import { store, save } from './store.js';
 import { kindOf } from './words.js';
+import { findCode } from './codes.js';
 export const KEYS = ['kcal','fat','sat','trans','chol','sodium','carb','fiber','sugar','protein','vitD','calcium','iron','potassium','vitA','vitC'];
 export let items = [];
 let usda = null;
@@ -62,15 +63,21 @@ export function importCsv(text) {
   save(); return n;
 }
 
-// Packaged food by barcode, from Open Food Facts. Every product found is kept for offline use.
+// Packaged food by barcode, from Open Food Facts. Every product found is kept for offline use. With no connection, the list
+// in js/codes.js still says what it is, and the label is looked up again later.
+const tried = new Map();
 export async function product(code) {
-  const id = 'upc-' + code, known = byId(id); if (known) return known;
-  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,serving_size,serving_quantity,nutriments`);
-  if (r.status === 404) return null; if (!r.ok) throw new Error('lookup ' + r.status);
-  const p = (await r.json()).product; if (!p?.product_name) return null;
+  const id = 'upc-' + code, known = byId(id); if (known && !known.brief) return known;
+  if (Date.now() - (tried.get(id) || 0) < 30e3) return known; tried.set(id, Date.now()); // the same barcode is read several times a second
+  const brief = known || await findCode(code).then(c => c && { id, barcode: code, ...c, serving: '', brief: true, source: 'Open Food Facts' }).catch(() => null), spare = () => { store.products[id] = brief; save(); return brief; };
+  let p; try {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,serving_size,serving_quantity,nutriments`, { signal: AbortSignal.timeout(brief ? 3000 : 8000) });
+    if (r.status === 404) return brief ? spare() : null; if (!r.ok) throw new Error('lookup ' + r.status); p = (await r.json()).product;
+  } catch (e) { if (brief) return spare(); throw e; }
+  if (!p?.product_name) return brief ? spare() : null;
   const n = p.nutriments || {}, g = (k, m = 1) => typeof n[k + '_100g'] === 'number' ? n[k + '_100g'] * m : null;
   const per100 = [g('energy-kcal'), g('fat'), g('saturated-fat'), g('trans-fat'), g('cholesterol', 1e3), g('sodium', 1e3), g('carbohydrates'), g('fiber'), g('sugars'), g('proteins'), g('vitamin-d', 1e6), g('calcium', 1e3), g('iron', 1e3), g('potassium', 1e3), g('vitamin-a', 1e6), g('vitamin-c', 1e3)];
   const grams = +p.serving_quantity || 100;
-  const f = { id, barcode: code, name: p.product_name, brand: (p.brands || '').split(',')[0], kind: kindOf(p.product_name, items, p.brands || '') || undefined, serving: p.serving_size || `${grams} g`, grams, per100: per100[0] == null && per100[1] == null ? undefined : per100, source: 'Open Food Facts' };
+  const f = { id, barcode: code, name: p.product_name, brand: (p.brands || '').split(',')[0], kind: kindOf(p.product_name, items, p.brands || '') || brief?.kind || undefined, serving: p.serving_size || `${grams} g`, grams, per100: per100[0] == null && per100[1] == null ? undefined : per100, source: 'Open Food Facts' };
   store.products[id] = f; save(); return f;
 }

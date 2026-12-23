@@ -68,7 +68,7 @@ function draw() {
   const f = ui.id && F.byId(ui.id), cal = f && calories(f), facts = f && !f.nofood && `<p class="sub dim">${cal == null ? 'No nutrition saved yet' : `${cal} calories, ${esc(f.serving)}`}</p>`;
   const listKey = glasses ? [['List', () => listPanel()]] : [];
   const nutrition = ['Nutrition', () => labelPanel(f)];
-  if (ui.mode === 'start') { card(`<p class="sub">${ui.note ? esc(ui.note) : 'Hold up a food. The camera picture stays on this device.'}</p>${saved == null || ui.note ? '' : `<p class="sub dim">${saved ? 'Ready with no signal.' : 'First start downloads about 75 MB. Do it on Wi-Fi.'}</p>`}`); keys([['Start camera', start, 1], ...listKey]); }
+  if (ui.mode === 'start') { card(`<p class="sub">${ui.note ? esc(ui.note) : 'Hold up a food. The camera picture stays on this device.'}</p>${saved == null || ui.note ? '' : `<p class="sub dim">${saved ? 'Ready with no signal.' : 'First start downloads about 80 MB. Do it on Wi-Fi.'}</p>`}`); keys([['Start camera', start, 1], ...listKey]); }
   else if (ui.mode === 'loading') { card(`<p class="sub">Getting ready ${Math.round((ui.p || 0) * 100)}%</p>`); keys(listKey); }
   else if (ui.mode === 'look') { card(`<p class="sub dim">${S.requireHand ? 'Hold something up' : 'Point at something'}</p>`); keys(listKey); }
   else if (ui.mode === 'held') { const l = F.lineFor(f); card(tagHtml(f.name) + (facts || '') + `<p class="sub">${l ? (V.cartTaught() ? 'On your list. Drop it in the cart.' : 'On your list.') : 'Not on your list.'}</p>`); keys([['In the cart', () => { track.settle(); place(ui.id); }, 1], nutrition, ...(ui.id.startsWith('upc-') ? [] : [['Not it', notIt]])]); }
